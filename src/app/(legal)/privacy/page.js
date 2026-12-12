@@ -40,7 +40,7 @@ export default async function PrivacyPolicyPage() {
       <Section title="Text messages (SMS)">
         <p>
           If you give us your mobile number and agree to receive text messages, {n} may text you about your appointments (for example,
-          a reminder the day before, which you can reply to with Y to confirm, N to cancel or R to reschedule) and reply to messages
+          a reminder the day before, which you can reply to with Y to confirm, R to reschedule or C to cancel) and reply to messages
           you send us. Message frequency varies. Message and data rates may apply. Reply STOP to opt out at any time, or HELP for help.
         </p>
         <p className="font-semibold" data-sms-promise>

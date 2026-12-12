@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Target, CalendarDays, CalendarRange, Users, FolderKanban,
   UserCog, Building2, Combine, MessageSquareText, ClipboardCheck, Megaphone, FileText,
   Upload, BarChart3, BellRing, ShieldCheck, Settings, History, KeyRound, Database, Bell, PhoneCall, PhoneForwarded,
-  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Crown, Flame, PiggyBank, UserPlus } from "lucide-react";
+  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Crown, Flame, PiggyBank, UserPlus, GraduationCap } from "lucide-react";
 
 export const ROLES = {
   admin: { label: "Administrator" },
@@ -139,6 +139,8 @@ export const navGroups = [
       { href: "/feedback", label: "Client Feedback", icon: MessageSquareText, roles: ["admin", "client"] },
       { href: "/bulletin", label: "Bulletin Board", icon: Megaphone, roles: ["admin", "manager", "agent"] },
       { href: "/documents", label: "Documents", icon: FileText, roles: ALL },
+      // How-to videos by category, each for the roles it's made for (Sean, Dec 2026).
+      { href: "/training", label: "Training", icon: GraduationCap, roles: ALL },
       // The staff with their photos, as the old Meet DCM (a client's own people first).
       { href: "/team", label: "Meet the Team", icon: UsersRound, roles: ALL },
       // A client's logo and website, shown in their workspace.

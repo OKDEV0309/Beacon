@@ -15,12 +15,12 @@ assert.equal(apptTextWhen({ hour: 10, zone: "America/Phoenix" }), "10 AM Arizona
 // Filled in for an appointment.
 const values = { first_name: "Marco", company: "Coastline Auto", client: "Capital Insurance", agent_name: "Jen Carter", appt_date: "Thursday, November 12", appt_time: "10:00 AM", my_name: "Kristy Wilkes" };
 assert.equal(apptTextBody(APPT_TEXT_DEFAULTS.body, values),
-  "Capital Insurance: Hi Marco, reminder of your appointment with Jen Carter tomorrow, Thursday, November 12 at 10:00 AM. Reply Y to confirm, N to cancel, R to reschedule.");
+  "Capital Insurance: Hi Marco, reminder of your appointment with Jen Carter tomorrow, Thursday, November 12 at 10:00 AM. Reply Y to confirm, R to reschedule, C to cancel.");
 assert.equal(apptTextBody("Hi {first_name}, see {Agent_Name } then.", { agent_name: "Jen" }), "Hi, see Jen then.", "nothing to fill: it goes, with its space");
 assert.equal(apptTextBody("{unknown} stays", values), "{unknown} stays");
 
 // The prospect's answer.
-for (const [said, meant] of [["Y", "Y"], ["y", "Y"], [" Yes! ", "Y"], ["yes.", "Y"], ["Confirmed", "Y"], ["N", "N"], ["no", "N"], ["Cancel", "N"],
+for (const [said, meant] of [["Y", "Y"], ["y", "Y"], [" Yes! ", "Y"], ["yes.", "Y"], ["Confirmed", "Y"], ["C", "C"], ["c", "C"], ["Cancel", "C"], ["N", "C"], ["no", "C"],
   ["R", "R"], ["reschedule", "R"], ["\"R\"", "R"], ["Yes but can we move it?", null], ["What time?", null], ["", null], [null, null], ["STOP", null]]) {
   assert.equal(apptReply(said), meant, JSON.stringify(said));
 }

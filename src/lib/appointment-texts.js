@@ -1,12 +1,12 @@
 // Appointment reminder texts (client, Nov 2026): the template and when it goes, as kept in Settings
-// (app_settings 'appt_texts'), filled in for an appointment, and the prospect's Y/N/R reply read.
+// (app_settings 'appt_texts'), filled in for an appointment, and the prospect's Y/R/C reply read.
 // Pure, so the server, the Settings card and the tests share it.
 
 import { ZONES, hourLabel } from "./delivery-schedule.js";
 import { TEXT_LIMIT } from "./texts.js";
 
 export const APPT_TEXT_DEFAULTS = {
-  body: "{client}: Hi {first_name}, reminder of your appointment with {agent_name} tomorrow, {appt_date} at {appt_time}. Reply Y to confirm, N to cancel, R to reschedule.",
+  body: "{client}: Hi {first_name}, reminder of your appointment with {agent_name} tomorrow, {appt_date} at {appt_time}. Reply Y to confirm, R to reschedule, C to cancel.",
   hour: 10,
   zone: "America/Phoenix",
 };
@@ -54,14 +54,14 @@ export function apptTextBody(template, values = {}) {
 }
 
 /**
- * The prospect's answer to a reminder: "Y" (yes, confirmed), "N" (no) or "R" (reschedule), or null
- * for anything else (a question, a thank-you: told as any reply is). Forgives case, spaces,
- * punctuation and the words spelled out.
+ * The prospect's answer to a reminder: "Y" (yes, confirmed), "R" (reschedule) or "C" (cancel; Sean, Dec 2026: Y, R
+ * or C), or null for anything else (a question, a thank-you: told as any reply is). Forgives case, spaces,
+ * punctuation and the words spelled out; an N or "no" (the letter the first reminders asked for) is a cancel too.
  */
 export function apptReply(body) {
   const s = String(body ?? "").trim().toLowerCase().replace(/[\s.!,]+$/u, "").replace(/^[\s"']+|[\s"']+$/g, "");
   if (/^(y|yes|yep|yeah|confirm|confirmed)$/.test(s)) return "Y";
-  if (/^(n|no|nope|cancel)$/.test(s)) return "N";
+  if (/^(c|cancel|cancell?ed|n|no|nope)$/.test(s)) return "C";
   if (/^(r|reschedule|re-schedule)$/.test(s)) return "R";
   return null;
 }
@@ -69,6 +69,7 @@ export function apptReply(body) {
 /** What a reply means, for the appointment manager's notification. */
 export const APPT_REPLY_MEANS = {
   Y: "confirmed the appointment",
+  C: "wants to cancel, call them",
   N: "can't make it, call them",
   R: "wants to reschedule, call them",
 };

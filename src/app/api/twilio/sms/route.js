@@ -125,7 +125,7 @@ async function keepReply(admin, params, sid) {
 const REPLY_WITHIN_MS = 4 * 24 * 60 * 60 * 1000;
 
 /**
- * A Y, N or R answering the lead's latest appointment reminder (Nov 2026): kept on the reminder, and
+ * A Y, R or C answering the lead's latest appointment reminder (Nov 2026): kept on the reminder, and
  * the appointment's manager (whoever follows it up, else who set it; else the administrators) told,
  * to mark it confirmed or call the prospect. True when it was one.
  */

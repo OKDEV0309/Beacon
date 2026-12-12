@@ -3,7 +3,7 @@
  * Settings; the day before, at that hour, the database queues the next day's appointments on the
  * projects that have it on (not the others, not a cancelled one) and the app texts them from
  * Lighthouse's number (here, to a stand-in for Twilio), kept on the lead's Conversation; a number
- * that replied STOP is said so; never twice. The prospect answering Y or R tells the appointment's
+ * that replied STOP is said so; never twice. The prospect answering Y, R or C tells the appointment's
  * manager (not the lead's rep); anything else is told as any reply is.
  *
  * Needs the app started with Twilio keys and:
@@ -98,7 +98,7 @@ try {
   await admin.go("/settings/messages", 7000);
   await until(() => admin.ev("!!document.querySelector('[data-appt-text-settings]')"), { timeout: 15000 });
   check("on Settings, with the projects that have it on counted", /projects? ha(s|ve) it on/.test(await admin.ev("document.querySelector('[data-appt-text-settings]').innerText")));
-  const body = "Hi {first_name}, {client} here: reminder of your appointment with {agent_name} {appt_date} at {appt_time}. Reply Y to confirm, N to cancel, or R to reschedule.";
+  const body = "Hi {first_name}, {client} here: reminder of your appointment with {agent_name} {appt_date} at {appt_time}. Reply Y to confirm, R to reschedule, or C to cancel.";
   await admin.fill("[data-appt-text-body]", body);
   await admin.fill("[data-appt-text-hour]", "10");
   await admin.fill("[data-appt-text-zone]", ZONE);
@@ -123,7 +123,7 @@ try {
   const toMarco = await until(() => asked.find((a) => a.form.To === `+1${MOBILE}`) ?? null, { timeout: 10000 });
   check("Marco is texted, at his mobile, from Lighthouse's number", toMarco?.path?.endsWith("/Messages.json") && toMarco.form.From === "+15555550100", JSON.stringify(toMarco?.form));
   const tomorrowText = sql(`select trim(to_char(${lit(tomorrow)}::date, 'FMDay, FMMonth FMDD'))`);
-  check("…the reminder filled in for his appointment", toMarco?.form.Body === `Hi Marco, ${TAG} Capital Insurance here: reminder of your appointment with Jen Carter ${tomorrowText} at 10:00 AM. Reply Y to confirm, N to cancel, or R to reschedule.`, toMarco?.form.Body);
+  check("…the reminder filled in for his appointment", toMarco?.form.Body === `Hi Marco, ${TAG} Capital Insurance here: reminder of your appointment with Jen Carter ${tomorrowText} at 10:00 AM. Reply Y to confirm, R to reschedule, or C to cancel.`, toMarco?.form.Body);
   check("…and Twilio is to say how it went", toMarco?.form.StatusCallback?.endsWith("/api/twilio/sms?step=status"));
   const row = JSON.parse(sql(`select row_to_json(t)::text from (select x.sent_at is not null as sent, x.error, l.body, l.status, l.appointment_id, l.user_id
     from public.appointment_texts x join public.lead_texts l on l.id = x.text_id where x.appointment_id = ${A_MARCO}) t`) || "null");
@@ -151,6 +151,11 @@ try {
   const re = await until(() => notice(MIKE, `Marco Ruiz replied R%`), { timeout: 8000 });
   check("R: the manager is told to call them", /wants to reschedule, call them/.test(re?.title ?? ""), JSON.stringify(re));
   check("…the latest answer kept", sql(`select reply from public.appointment_texts where appointment_id = ${A_MARCO}`) === "R");
+
+  await hook({ From: `+1${MOBILE}`, Body: "C" });
+  const cancel = await until(() => notice(MIKE, `Marco Ruiz replied C%`), { timeout: 8000 });
+  check("C: the manager is told they want to cancel (Sean, Dec 2026)", /wants to cancel, call them/.test(cancel?.title ?? ""), JSON.stringify(cancel));
+  check("…kept as C", sql(`select reply from public.appointment_texts where appointment_id = ${A_MARCO}`) === "C");
 
   await hook({ From: `+1${MOBILE}`, Body: "Can Jen bring the quote?" });
   const other = await until(() => notice(SEAN, `Text from ${TAG} Coastline Auto%`), { timeout: 8000 });

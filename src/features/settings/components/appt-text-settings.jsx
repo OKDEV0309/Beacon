@@ -77,7 +77,7 @@ export default function ApptTextSettings({ value, projects = 0 }) {
             </Select>
           </Field>
         </div>
-        <p className="text-xs text-muted-foreground">Keep &quot;Reply Y to confirm, N to cancel, R to reschedule&quot; in it, and the client&apos;s name (carriers want the sender named), so the answers come back as the manager expects. A prospect who replies STOP isn't texted again (Twilio sees to it).</p>
+        <p className="text-xs text-muted-foreground">Keep &quot;Reply Y to confirm, R to reschedule, C to cancel&quot; in it, and the client&apos;s name (carriers want the sender named), so the answers come back as the manager expects. A prospect who replies STOP isn't texted again (Twilio sees to it).</p>
         <div className="flex justify-end">
           <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
         </div>
