@@ -117,6 +117,9 @@ export async function changePassword(prevState, formData) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return fail("You are signed out.");
+  // Their first password (an invitation, or a temporary one from an administrator): Training next (Dec 2026).
+  const { data: was } = await supabase.from("users").select("status, must_change_password").eq("auth_id", user.id).maybeSingle();
+  const firstTime = was?.status === "invited" || Boolean(was?.must_change_password);
 
   const { error } = await supabase.auth.updateUser({ password: values.password });
   if (error) {
@@ -140,7 +143,7 @@ export async function changePassword(prevState, formData) {
   }
 
   revalidatePath("/", "layout");
-  return ok({ activated: Boolean(activated) });
+  return ok({ activated: Boolean(activated), firstTime });
 }
 
 /**

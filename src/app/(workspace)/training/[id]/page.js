@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { getTrainingVideo, getTrainingVideos } from "@/features/training/queries";
 import { getCurrentUser } from "@/lib/server/session";
 import TrainingVideoForm from "@/features/training/components/training-video-form";
+import TrainingPlayer from "@/features/training/components/training-player";
 import { clockOf } from "@/features/training/format";
 import { cn } from "@/lib/utils";
 
@@ -30,9 +31,9 @@ export default async function TrainingVideoPage({ params }) {
         </Link>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <Card className="overflow-hidden" data-training-watch={video.id}>
-            {video.video ? (
-              <video key={video.id} src={video.video} poster={video.thumbnail ?? undefined} controls playsInline preload="metadata"
-                className="aspect-video w-full bg-black" data-training-player />
+            {video.video || video.stream ? (
+              <TrainingPlayer key={video.id} stream={video.stream} src={video.video} poster={video.thumbnail}
+                className="aspect-video w-full bg-black" />
             ) : (
               <div className="flex aspect-video w-full items-center justify-center bg-muted text-sm text-muted-foreground">This video can&apos;t be played right now.</div>
             )}

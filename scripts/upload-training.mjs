@@ -3,7 +3,8 @@
  * Puts a folder of training videos into Lighthouse's Training (Sean, Dec 2026): each video and its thumbnail
  * uploaded to the private 'training' bucket and listed in training_videos. Needs
  * 20270510100000_training_videos.sql to have run. A video already there (same title and category) is left alone,
- * so running it again only adds what's new.
+ * so running it again only adds what's new. Each video is also made into a stream (HLS: 480p, 720p and 1080p pieces)
+ * and its thumbnail into a light WebP, so needs ffmpeg, and 20270512100000_training_streaming.sql to have run.
  *
  *   node scripts/upload-training.mjs <folder> --dry-run     # say what it would do
  *   node scripts/upload-training.mjs <folder> --confirm     # do it
@@ -19,8 +20,8 @@ import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { BUCKET, haveFfmpeg, lightThumbnail, removeStream, supabaseKeys, uploadStream } from "./training-media.mjs";
 
-const BUCKET = "training";
 const MAX_BYTES = 50 * 1024 * 1024;
 const TYPES = { ".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 const AUDIENCES = ["client", "manager", "agent"];
@@ -33,15 +34,11 @@ if (!folder || (!confirm && !args.includes("--dry-run"))) {
   process.exit(1);
 }
 
-const env = {};
-if (existsSync(new URL("../.env.local", import.meta.url))) {
-  for (const line of readFileSync(new URL("../.env.local", import.meta.url), "utf8").split("\n")) {
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-    if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, "");
-  }
+if (!haveFfmpeg()) {
+  console.error("Needs ffmpeg and ffprobe (sudo apt install ffmpeg): each video is made ready to stream as it's added.");
+  process.exit(1);
 }
-const URL_ = process.env.SUPABASE_URL ?? env.NEXT_PUBLIC_SUPABASE_URL;
-const KEY = process.env.SUPABASE_SERVICE_KEY ?? env.SUPABASE_SERVICE_ROLE_KEY;
+const { url: URL_, key: KEY } = supabaseKeys();
 if (!URL_ || !KEY) {
   console.error("No Supabase URL or service key. Set them in .env.local, or SUPABASE_URL and SUPABASE_SERVICE_KEY.");
   process.exit(1);
@@ -91,28 +88,34 @@ for (const v of manifest) {
     console.log(`+ would add: ${v.category} / ${v.title}`);
     continue;
   }
-  const put = async (name, folderName) => {
+  const put = async (name, folderName, bytes = readFileSync(join(dir, name)), contentType = typeOf(name)) => {
     const path = `${folderName}/${randomUUID()}/${safe(name)}`;
-    const { error } = await db.storage.from(BUCKET).upload(path, readFileSync(join(dir, name)), { contentType: typeOf(name), upsert: false });
+    const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType, upsert: false, cacheControl: "31536000" });
     if (error) throw new Error(`${name}: ${error.message}`);
     return path;
   };
   const uploaded = [];
+  let stream_path = null;
   try {
     const video_path = await put(v.video, "videos");
     uploaded.push(video_path);
-    const thumbnail_path = v.thumbnail ? await put(v.thumbnail, "thumbs") : null;
+    // The thumbnail as a light WebP; the video in pieces to stream (the MP4 kept to fall back on).
+    const thumbnail_path = v.thumbnail
+      ? await put(v.thumbnail.replace(/\.\w+$/, ".webp"), "thumbs", lightThumbnail(join(dir, v.thumbnail)), "image/webp")
+      : null;
     if (thumbnail_path) uploaded.push(thumbnail_path);
+    stream_path = await uploadStream(db, join(dir, v.video));
     const { error } = await db.from("training_videos").insert({
       title: v.title, category: v.category, summary: v.summary ?? null, audiences: v.audiences,
       sort_order: (place += 10), seconds: v.seconds ? Math.round(v.seconds) : null,
-      published: v.published !== false, video_path, thumbnail_path,
+      published: v.published !== false, video_path, thumbnail_path, stream_path,
     });
     if (error) throw new Error(error.message);
     added++;
     console.log(`+ added: ${v.category} / ${v.title}`);
   } catch (err) {
     if (uploaded.length) await db.storage.from(BUCKET).remove(uploaded).catch(() => {});
+    if (stream_path) await removeStream(db, stream_path);
     console.error(`! ${v.title}: ${err.message}`);
     process.exitCode = 1;
   }

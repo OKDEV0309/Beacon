@@ -150,6 +150,7 @@ try {
   await invitee.fill('input[name="confirm"]', NEW_PASSWORD);
   await invitee.ev(`document.querySelector('input[name="password"]').form.requestSubmit()`);
   check("account becomes active after setting the password", await until(() => sql(`select status from public.users where email=${lit(email)}`) === "active", { timeout: 8000 }));
+  check("…and goes on to Training, welcomed (Dec 2026)", Boolean(await until(async () => (await invitee.url()) === "/training?welcome=1", { timeout: 10000 })), await invitee.url());
   const newcomer = await signIn(email, NEW_PASSWORD);
   check("invitee can sign in with the new password", !newcomer.error && newcomer.me?.role === "manager", newcomer.error?.message);
   const { data: agentLeads } = await newcomer.sb.from("leads").select("id").limit(1);

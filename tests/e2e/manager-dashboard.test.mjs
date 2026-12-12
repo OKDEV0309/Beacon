@@ -109,6 +109,8 @@ try {
   check("…their own password makes the account active, the temporary one gone",
     Boolean(await until(() => sql(`select status || '|' || must_change_password from public.users where email = ${lit(NEW_EMAIL)}`) === "active|false")));
 
+  check("…and they go on to Training (Dec 2026)", Boolean(await until(async () => (await person.path()) === "/training", { timeout: 10000 })), await person.url());
+
   section("A new temporary password for an existing account");
   await admin.go(`/users?q=${encodeURIComponent(NEW_EMAIL)}`, 4000);
   await admin.pointer(`button[aria-label="Actions for Temp Tester ${RUN}"]`);

@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 83 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 84 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -6771,3 +6771,39 @@ update public.app_settings
    set value = jsonb_set(value, '{body}', to_jsonb(regexp_replace(value ->> 'body', '\mN to cancel', 'C to cancel', 'g')))
  where key = 'appt_texts'
    and value ->> 'body' ~ '\mN to cancel';
+
+-- ==============================================================================================================
+-- 20270512100000_training_streaming.sql
+-- ==============================================================================================================
+
+-- Training videos streamed (Dec 2026: the single MP4 was slow to start and heavy on a slow connection): each video
+-- also kept as HLS, short pieces at 480p, 720p and 1080p, so the player starts at once and picks the size the
+-- connection and the screen can take.
+--
+--   training_videos.stream_path   streams/<uuid>/master.m3u8, beside it each size's list (480.m3u8…) and its
+--                                 pieces (480_000.ts…); null until scripts/stream-training.mjs has made them (the
+--                                 MP4 plays meanwhile)
+--   storage 'training'            takes the lists and pieces too
+--
+-- Safe to run more than once.
+
+alter table public.training_videos add column if not exists stream_path text
+  check (stream_path is null or stream_path ~ '^streams/[0-9a-f-]{36}/master\.m3u8$');
+
+update storage.buckets
+   set allowed_mime_types = (select array_agg(distinct t order by t)
+                               from unnest(coalesce(allowed_mime_types, '{}') || array['application/vnd.apple.mpegurl', 'video/mp2t']) t)
+ where id = 'training';
+
+/** Whether a file in 'training' is the signed-in person's to see: a video's, its thumbnail's or its stream's. */
+create or replace function public.training_file_visible(p_path text)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_admin() or exists (
+    select 1 from public.training_videos v
+     where (v.video_path = p_path or v.thumbnail_path = p_path
+            or (v.stream_path is not null and left(p_path, length(v.stream_path) - length('master.m3u8')) = left(v.stream_path, length(v.stream_path) - length('master.m3u8'))))
+       and v.published and public.app_role() = any (v.audiences))
+$$;
+revoke execute on function public.training_file_visible(text) from public, anon;
+grant execute on function public.training_file_visible(text) to authenticated;

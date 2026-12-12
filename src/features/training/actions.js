@@ -56,7 +56,8 @@ export async function saveTrainingVideo(prevState, formData) {
 
   let before = null;
   if (id) {
-    const { data } = await supabase.from("training_videos").select("video_path, thumbnail_path, category").eq("id", id).maybeSingle();
+    // Every column: stream_path only once 20270512100000_training_streaming.sql has run.
+    const { data } = await supabase.from("training_videos").select("*").eq("id", id).maybeSingle();
     if (!data) return fail("That video isn't there any more.");
     before = data;
   }
@@ -65,6 +66,10 @@ export async function saveTrainingVideo(prevState, formData) {
   if (id && !row.video_path) delete row.video_path;
   if (id && !row.thumbnail_path && formData.get("remove_thumbnail") !== "on") delete row.thumbnail_path;
   if (id && !row.seconds) delete row.seconds;
+
+  // A new file: its old stream no longer it (the new one plays as an MP4 until scripts/stream-training.mjs streams it).
+  const oldStream = before && row.video_path && before.video_path !== row.video_path && before.stream_path ? before.stream_path : null;
+  if (oldStream) row.stream_path = null;
 
   if (!id) row.sort_order = 2147483000;
   const { data, error } = id
@@ -79,10 +84,20 @@ export async function saveTrainingVideo(prevState, formData) {
   const gone = before ? [row.video_path && before.video_path !== row.video_path ? before.video_path : null,
     "thumbnail_path" in row && before.thumbnail_path && before.thumbnail_path !== row.thumbnail_path ? before.thumbnail_path : null].filter(Boolean) : [];
   if (gone.length) await supabase.storage.from(BUCKET).remove(gone).catch(() => {});
+  if (oldStream) await removeStream(supabase, oldStream);
 
   await logActivity(supabase, id ? "training.update" : "training.create", { entity: "training_video", entityId: data.id, detail: v.title });
   revalidatePath("/training");
   return ok({ id: data.id });
+}
+
+/** A stream's files taken off the bucket: everything in its folder (streams/<uuid>/). */
+async function removeStream(supabase, streamPath) {
+  const folder = String(streamPath ?? "").replace(/\/master\.m3u8$/, "");
+  if (!/^streams\/[0-9a-f-]{36}$/.test(folder)) return;
+  const { data } = await supabase.storage.from(BUCKET).list(folder, { limit: 1000 });
+  const paths = (data ?? []).map((f) => `${folder}/${f.name}`);
+  for (let i = 0; i < paths.length; i += 100) await supabase.storage.from(BUCKET).remove(paths.slice(i, i + 100)).catch(() => {});
 }
 
 /** A new video moved to just after the last one of its category (a new category: the end of the list). */
@@ -132,11 +147,13 @@ export async function deleteTrainingVideo(formData) {
   const id = idFrom(formData);
   if (!id) return fail("Missing video.");
   const supabase = await createClient();
+  const { data: row } = await supabase.from("training_videos").select("*").eq("id", id).maybeSingle();
   const { data, error } = await supabase.from("training_videos").delete().eq("id", id).select("title, video_path, thumbnail_path");
   if (error) return fail(error);
   if (!data?.length) return fail("That video couldn't be removed.");
   const [v] = data;
   await supabase.storage.from(BUCKET).remove([v.video_path, v.thumbnail_path].filter(Boolean)).catch(() => {});
+  if (row?.stream_path) await removeStream(supabase, row.stream_path);
   await logActivity(supabase, "training.delete", { entity: "training_video", entityId: id, detail: v.title });
   revalidatePath("/training");
   return ok({ id });

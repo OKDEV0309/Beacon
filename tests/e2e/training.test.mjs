@@ -139,6 +139,7 @@ try {
   check("its page plays it, with its thumbnail as the poster",
     Boolean(await page.ev("(() => { const v = document.querySelector('[data-training-player]'); return v && /training\\/videos/.test(v.src) && /training\\/thumbs/.test(v.poster); })()")));
   check("…an administrator can edit it there", await page.ev(`!!document.querySelector('[data-training-edit="${newId}"]')`));
+  check("…not streamed yet: the MP4 plays", (await page.ev("document.querySelector('[data-training-player]')?.dataset.trainingMode")) === "file");
 
   section("Removed, with its files");
   await page.go("/training", 3500);
@@ -158,6 +159,38 @@ try {
   check("a managers' video: not found", /not found|404|could not be found/i.test(await client.text()));
   await client.go(`/training/${ids.hid}`, 3000);
   check("a hidden one: not found", /not found|404|could not be found/i.test(await client.text()));
+
+  // A streamed one (scripts/stream-training.mjs made its pieces): one of the videos already in Training.
+  const streamed = sql(`select id || '|' || stream_path from public.training_videos where stream_path is not null and published
+    and 'client' = any (audiences) and title not like 'E2E-%' order by sort_order limit 1`);
+  if (!streamed) check("a streamed video to play (run scripts/stream-training.mjs on the local videos first)", false);
+  else {
+    section("Streamed");
+    const [sid, spath] = streamed.split("|");
+    await client.go(`/training/${sid}`, 4000);
+    const pieces = () => client.ev("performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /\\.ts\\?|\\.m3u8/.test(n))");
+    check("the player is set to stream it", (await client.ev("document.querySelector('[data-training-player]')?.dataset.trainingMode")) === "stream");
+    check("…nothing of the video fetched before Play (only the stream's lists, if that)", !(await pieces()).some((n) => /\.ts\?/.test(n)), JSON.stringify(await pieces()));
+    await client.ev("(() => { const v = document.querySelector('[data-training-player]'); v.muted = true; v.play().catch(() => {}); return true; })()");
+    const fetched = await until(async () => { const p = await pieces(); return p.some((n) => /\.ts\?/.test(n)) ? p : null; }, { timeout: 15000 });
+    check("Play: its lists from the app, its pieces straight from storage", Boolean(fetched) && fetched.some((n) => /\/api\/training\/\d+\/stream\/master\.m3u8$/.test(n))
+      && fetched.filter((n) => /\.ts\?/.test(n)).every((n) => /\/storage\/v1\/object\/sign\/training\/streams\//.test(n)), JSON.stringify(fetched));
+    const sizes = await client.ev(`fetch('/api/training/${sid}/stream/master.m3u8').then((r) => r.text())`);
+    check("…in three sizes", ["480.m3u8", "720.m3u8", "1080.m3u8"].every((n) => sizes.includes(n)), sizes);
+    const list = await client.ev(`fetch('/api/training/${sid}/stream/480.m3u8').then((r) => r.text())`);
+    check("…each size's pieces as signed links", /#EXT-X-ENDLIST/.test(list) && /\/object\/sign\/training\/streams\/[^\n]+480_000\.ts\?token=/.test(list), list.slice(0, 300));
+    const twice = await client.ev(`fetch('/api/training/${sid}/stream/480.m3u8', { cache: 'no-store' }).then((r) => r.text())`);
+    check("…the same links the next time (so the browser keeps the pieces)", twice === list);
+    const playing = await until(() => client.ev("document.querySelector('[data-training-player]').currentTime > 0.5"), { timeout: 15000 });
+    check("…and it plays", Boolean(playing) && (await client.ev("document.querySelector('[data-training-player]').dataset.trainingMode")) === "stream",
+      await client.ev("JSON.stringify({ t: document.querySelector('[data-training-player]').currentTime, mode: document.querySelector('[data-training-player]').dataset.trainingMode })"));
+    // A stream of a video not theirs: the managers' one given the same pieces.
+    sql(`update public.training_videos set stream_path = ${lit(spath)} where id = ${ids.three}`);
+    const refused = await client.ev(`fetch('/api/training/${ids.three}/stream/master.m3u8').then((r) => r.status)`);
+    check("a managers' video's stream: not found to a client", refused === 404, String(refused));
+    check("…nor anything that isn't a list", (await client.ev(`fetch('/api/training/${sid}/stream/480_000.ts').then((r) => r.status)`)) === 404);
+    sql(`update public.training_videos set stream_path = null where id = ${ids.three}`);
+  }
 } finally {
   browser.close();
   cleanup();

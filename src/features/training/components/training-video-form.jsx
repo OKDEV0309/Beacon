@@ -25,9 +25,36 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const safe = (name) => String(name).normalize("NFKD").replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").slice(-120) || "file";
 const sizeOf = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
+/** A canvas as a light picture file: WebP where the browser can make one, else JPEG. */
+function canvasPicture(canvas, name) {
+  const as = (type, q) => new Promise((ok) => canvas.toBlob(ok, type, q));
+  return as("image/webp", 0.82).then((b) => (b?.type === "image/webp" ? b : as("image/jpeg", 0.86)))
+    .then((b) => (b ? new File([b], `${name}.${b.type === "image/webp" ? "webp" : "jpg"}`, { type: b.type }) : null));
+}
+
+/**
+ * A chosen thumbnail made light for the list and the player (Dec 2026: half-MB PNGs made Training slow): at most 1280
+ * wide, as WebP (or JPEG), unless it's already smaller as it is.
+ */
+async function lightPicture(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1280 / bitmap.width);
+    const c = document.createElement("canvas");
+    c.width = Math.round(bitmap.width * scale);
+    c.height = Math.round(bitmap.height * scale);
+    c.getContext("2d").drawImage(bitmap, 0, 0, c.width, c.height);
+    bitmap.close?.();
+    const out = await canvasPicture(c, (file.name.replace(/\.[^.]+$/, "") || "thumbnail").slice(0, 80));
+    return out && out.size < file.size ? out : file;
+  } catch {
+    return file;
+  }
+}
+
 /**
  * A video file's length in seconds, and a still from it as a JPEG (a little way in, past any fade from black), both
- * read by the browser: { seconds, frame } (null where it can't tell).
+ * read by the browser (the still as WebP, or JPEG): { seconds, frame } (null where it can't tell).
  */
 function readVideo(file) {
   return new Promise((resolve) => {
@@ -48,7 +75,7 @@ function readVideo(file) {
         c.width = 1280;
         c.height = Math.round(1280 * ((v.videoHeight || 720) / (v.videoWidth || 1280)));
         c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-        c.toBlob((b) => done(b ? new File([b], "frame.jpg", { type: "image/jpeg" }) : null), "image/jpeg", 0.86);
+        canvasPicture(c, "frame").then(done, () => done(null));
       } catch {
         done(null);
       }
@@ -160,7 +187,7 @@ export default function TrainingVideoForm({ video = null, categories = [], compa
         data.set("video_path", path);
         if (videoFile.seconds) data.set("seconds", String(videoFile.seconds));
       }
-      const thumb = thumbFile?.file ?? (!keepsOld && videoFile?.frame ? videoFile.frame : null);
+      const thumb = thumbFile?.file ? await lightPicture(thumbFile.file) : (!keepsOld && videoFile?.frame ? videoFile.frame : null);
       if (thumb) {
         setBusy({ label: "Uploading the thumbnail", progress: 0 });
         const path = await upload(thumb, "thumbs", (p) => setBusy({ label: "Uploading the thumbnail", progress: p }));

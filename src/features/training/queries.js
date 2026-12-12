@@ -6,11 +6,9 @@ import "server-only";
  */
 
 import { createClient } from "@/lib/supabase/server";
+import { trainingLinks } from "./links";
 
-const BUCKET = "training";
-const COLS = "id, title, category, summary, audiences, video_path, thumbnail_path, seconds, sort_order, published, created_at";
-// A link lasts long enough to watch the longest video with time to spare.
-const LINK_SECONDS = 4 * 3600;
+const COLS = "id, title, category, summary, audiences, video_path, thumbnail_path, stream_path, seconds, sort_order, published, created_at";
 
 const shape = (v, urls = {}) => ({
   id: v.id,
@@ -25,18 +23,16 @@ const shape = (v, urls = {}) => ({
   thumbnailPath: v.thumbnail_path ?? null,
   thumbnail: v.thumbnail_path ? urls[v.thumbnail_path] ?? null : null,
   createdAt: v.created_at,
+  // Streamed (HLS) once scripts/stream-training.mjs has made its pieces; the MP4 meanwhile, and to fall back on.
+  stream: v.stream_path ? `/api/training/${v.id}/stream/master.m3u8` : null,
 });
 
-/** Signed links for some files: { path: url }. A file that can't be read is left out. */
-async function links(supabase, paths) {
-  const want = [...new Set(paths.filter(Boolean))];
-  if (!want.length) return {};
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(want, LINK_SECONDS);
-  if (error) {
-    console.warn("[training] links:", error.message);
-    return {};
-  }
-  return Object.fromEntries((data ?? []).filter((d) => d.signedUrl && !d.error).map((d) => [d.path, d.signedUrl]));
+const links = (supabase, paths) => trainingLinks(supabase, paths);
+
+/** The videos asked for, with every column (before 20270512100000_training_streaming.sql: without stream_path). */
+async function read(supabase, narrow) {
+  const r = await narrow(supabase.from("training_videos").select(COLS));
+  return r.error?.code === "42703" ? narrow(supabase.from("training_videos").select(COLS.replace(", stream_path", ""))) : r;
 }
 
 /**
@@ -45,8 +41,7 @@ async function links(supabase, paths) {
  */
 export async function getTrainingVideos() {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("training_videos").select(COLS)
-    .order("sort_order").order("id").limit(500);
+  const { data, error } = await read(supabase, (q) => q.order("sort_order").order("id").limit(500));
   if (error) {
     // Before 20270510100000_training_videos.sql has run: nothing to show yet.
     if (error.code === "42P01" || error.code === "PGRST205") return [];
@@ -61,7 +56,7 @@ export async function getTrainingVideos() {
 /** One video with a link to play it, or null (not there, or not theirs to see). */
 export async function getTrainingVideo(id) {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("training_videos").select(COLS).eq("id", id).maybeSingle();
+  const { data, error } = await read(supabase, (q) => q.eq("id", id).maybeSingle());
   if (error) {
     if (error.code === "42P01" || error.code === "PGRST205" || error.code === "22P02") return null;
     throw error;
