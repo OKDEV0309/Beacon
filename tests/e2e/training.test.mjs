@@ -184,6 +184,12 @@ try {
     const playing = await until(() => client.ev("document.querySelector('[data-training-player]').currentTime > 0.5"), { timeout: 15000 });
     check("…and it plays", Boolean(playing) && (await client.ev("document.querySelector('[data-training-player]').dataset.trainingMode")) === "stream",
       await client.ev("JSON.stringify({ t: document.querySelector('[data-training-player]').currentTime, mode: document.querySelector('[data-training-player]').dataset.trainingMode })"));
+    await client.ev("document.querySelector('[data-training-toggle-play]').click(); true");
+    check("the big button in the middle pauses it…", Boolean(await until(() => client.ev("document.querySelector('[data-training-player]').paused && document.querySelector('[data-training-toggle-play]')?.dataset.trainingTogglePlay === 'paused'"), { timeout: 4000 })));
+    await client.ev("document.querySelector('[data-training-toggle-play]').click(); true");
+    check("…and plays it again", Boolean(await until(() => client.ev("!document.querySelector('[data-training-player]').paused"), { timeout: 4000 })));
+    await client.ev("(() => { const v = document.querySelector('[data-training-player]'); v.currentTime = v.duration - 0.3; return true; })()");
+    check("…at the end: Watch again", Boolean(await until(() => client.ev("document.querySelector('[data-training-toggle-play]')?.getAttribute('aria-label') === 'Watch again'"), { timeout: 8000 })));
     // A stream of a video not theirs: the managers' one given the same pieces.
     sql(`update public.training_videos set stream_path = ${lit(spath)} where id = ${ids.three}`);
     const refused = await client.ev(`fetch('/api/training/${ids.three}/stream/master.m3u8').then((r) => r.status)`);
