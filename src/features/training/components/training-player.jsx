@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 /**
  * A training video, streamed (Dec 2026): HLS in short pieces at 480p, 720p and 1080p, the player starting small and
  * stepping up as the connection allows, and never fetching a size bigger than it's shown at. Nothing loads before Play
- * but the thumbnail. Safari plays the stream itself; other browsers through hls.js, loaded only here. A video without
+ * but the thumbnail. Through hls.js (loaded only here) wherever it runs; else the browser's own HLS (older iPhones). A video without
  * a stream yet, a browser that can't take one, or a stream that fails: the MP4, as before.
  */
 export default function TrainingPlayer({ stream, src, poster, className, ...rest }) {
@@ -23,17 +23,21 @@ export default function TrainingPlayer({ stream, src, poster, className, ...rest
   useEffect(() => {
     const el = ref.current;
     if (!el || mode !== "stream" || !stream) return undefined;
-    // Safari (and iOS): HLS of its own.
-    if (el.canPlayType("application/vnd.apple.mpegurl")) {
-      el.src = stream;
-      return () => { el.removeAttribute("src"); el.load(); };
-    }
     let hls = null;
     let gone = false;
+    let native = false;
     const begin = () => hls?.startLoad(-1);
+    const nativeFailed = () => toFile();
     import("hls.js/light").then(({ default: Hls }) => {
       if (gone) return;
-      if (!Hls.isSupported()) { setMode("file"); return; }
+      if (!Hls.isSupported()) {
+        // No Media Source (older iPhones): the browser's own HLS, where it has one; else the MP4.
+        if (!el.canPlayType("application/vnd.apple.mpegurl")) { toFile(); return; }
+        native = true;
+        el.addEventListener("error", nativeFailed, { once: true });
+        el.src = stream;
+        return;
+      }
       hls = new Hls({
         autoStartLoad: false,         // nothing fetched until Play
         capLevelToPlayerSize: true,   // no 1080p into a small player
@@ -60,7 +64,9 @@ export default function TrainingPlayer({ stream, src, poster, className, ...rest
     return () => {
       gone = true;
       el.removeEventListener("play", begin);
+      el.removeEventListener("error", nativeFailed);
       hls?.destroy();
+      if (native) { el.removeAttribute("src"); el.load(); }
     };
   }, [stream, mode]);
 

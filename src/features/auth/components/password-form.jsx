@@ -23,10 +23,9 @@ export default function PasswordForm({ welcome = false, reset = false, temporary
 
   useEffect(() => {
     if (state?.ok) {
-      toast.success(state.data?.activated ? "Password set — your account is active" : state.data?.firstTime ? "Password set" : "Password changed");
+      toast.success(state.data?.activated ? "Password set — your account is active" : "Password changed");
       formRef.current?.reset();
-      // A first sign-in goes on to the training videos, to find their way around (Dec 2026).
-      router.replace(state.data?.firstTime ? "/training?welcome=1" : "/security");
+      router.replace("/security");
       router.refresh();
     } else if (state?.error && !state?.fieldErrors) {
       toast.error(state.error);

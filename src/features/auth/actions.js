@@ -143,7 +143,10 @@ export async function changePassword(prevState, formData) {
   }
 
   revalidatePath("/", "layout");
-  return ok({ activated: Boolean(activated), firstTime });
+  // Their first password: on to the training videos, to find their way around (Dec 2026). From here, not the form:
+  // the page around the form is rebuilt as the account turns active, and the form with it.
+  if (firstTime) redirect("/training?welcome=1");
+  return ok({ activated: Boolean(activated) });
 }
 
 /**
