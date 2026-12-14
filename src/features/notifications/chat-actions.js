@@ -127,3 +127,34 @@ export async function leaveChatGroup(groupId) {
   if (error) return fail(error);
   return ok();
 }
+
+/**
+ * Every conversation and group marked read (Jen, Dec 2026: "how to mark 'read'": a 1 stayed on the chat button).
+ * { count }: how many were unread.
+ */
+export async function markAllChatRead() {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("chat_mark_all_read");
+  if (error) return fail(error);
+  revalidatePath("/notifications");
+  return ok({ count: Number(data) || 0 });
+}
+
+/** A message I sent deleted for everyone in the conversation (`group`: a group's message). */
+export async function deleteChatMessage(id, { group = false } = {}) {
+  if (!isId(id)) return fail("Pick a message.");
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(group ? "chat_group_delete_message" : "chat_delete_message", { p_id: Number(id) });
+  if (error) return fail(/only a message you sent/i.test(error.message ?? "") ? "Only a message you sent can be deleted." : error);
+  return ok({ id: Number(id) });
+}
+
+/** A conversation (`person`) or a group's messages (`group`) cleared from my own chat; the others keep theirs. */
+export async function clearChat({ person = null, group = null } = {}) {
+  if (!isId(person) && !isId(group)) return fail("Pick a conversation.");
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("chat_clear", isId(group) ? { p_group: Number(group) } : { p_person: Number(person) });
+  if (error) return fail(error);
+  revalidatePath("/notifications");
+  return ok({});
+}

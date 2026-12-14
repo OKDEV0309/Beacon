@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Loader2, LogOut, Send, Smile, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, Eraser, Loader2, LogOut, Send, Smile, Trash2, UserPlus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { createClient } from "@/lib/supabase/client";
-import { addToChatGroup, leaveChatGroup } from "@/features/notifications/chat-actions";
+import { addToChatGroup, clearChat, deleteChatMessage, leaveChatGroup } from "@/features/notifications/chat-actions";
 import { announceNotificationsChanged } from "@/features/notifications/active-chat";
 import { useLive } from "@/features/notifications/live";
 import EmojiPicker from "@/features/notifications/components/emoji-picker";
@@ -126,6 +126,22 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
     const person = people.find((p) => p.id === id);
     setMembers((ms) => [...ms, { id, name: person?.name ?? "", active: true }]);
   };
+  // A message I sent, deleted for everyone in the group (Jen, Dec 2026).
+  const remove = async (m) => {
+    if (!window.confirm("Delete this message? It's deleted for everyone in the group.")) return;
+    const r = await reach(() => deleteChatMessage(m.id, { group: true }));
+    if (!r?.ok) { toast.error(r?.error ?? "The message couldn't be deleted."); return; }
+    setMessages((ms) => ms.map((x) => (x.id === m.id ? { ...x, deleted: true, body: "Message deleted", attachment: null } : x)));
+  };
+  // The group's messages so far, cleared from my own chat; the others keep theirs.
+  const clear = async () => {
+    if (!window.confirm(`Clear the messages in ${group?.name ?? "this group"} from your chat? Everyone else keeps theirs.`)) return;
+    const r = await reach(() => clearChat({ group: groupId }));
+    if (!r?.ok) { toast.error(r?.error ?? "The chat couldn't be cleared."); return; }
+    setMessages([]);
+    announceNotificationsChanged();
+    toast.success("Cleared from your chat");
+  };
   const leave = async () => {
     if (!window.confirm(`Leave ${group?.name ?? "this group"}? You won't see its messages any more.`)) return;
     const r = await reach(() => leaveChatGroup(groupId));
@@ -160,6 +176,9 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
             <UserPlus className="size-3.5" /> Add people
           </Button>
         ) : null}
+        <Button size="icon" variant="ghost" aria-label="Clear this chat for me" title="Clear chat (for you only)" data-chat-clear onClick={clear}>
+          <Eraser className="size-4" />
+        </Button>
         <Button size="icon" variant="ghost" aria-label="Leave the group" title="Leave the group" data-group-leave onClick={leave}>
           <LogOut className="size-4" />
         </Button>
@@ -195,14 +214,21 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
           return (
             <div key={m.id}>
               {showDay ? <p className="my-3 text-center text-[0.65rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">{d}</p> : null}
-              <div className={cn("flex items-end gap-2", m.mine && "justify-end")} data-group-message={m.id}>
+              <div className={cn("group flex items-end gap-2", m.mine && "justify-end")} data-group-message={m.id} data-message-deleted={m.deleted || undefined}>
+                {m.mine && !m.deleted ? (
+                  <button type="button" onClick={() => remove(m)} aria-label="Delete this message" title="Delete" data-delete-message={m.id}
+                    className="mb-2 flex size-7 items-center justify-center rounded-full text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive focus:opacity-100 group-hover:opacity-100">
+                    <Trash2 className="size-4" />
+                  </button>
+                ) : null}
                 {!m.mine ? (
                   <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[0.6rem] font-bold text-muted-foreground", !showName && "invisible")}>
                     {initialsOf(m.sender?.name ?? "")}
                   </span>
                 ) : null}
                 <div className={cn("max-w-[75%] rounded-2xl px-3.5 py-2 text-sm",
-                  m.mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-muted")}>
+                  m.deleted ? "border border-dashed border-[var(--panel-border)] italic text-muted-foreground"
+                    : m.mine ? "rounded-br-md bg-primary text-primary-foreground" : "rounded-bl-md bg-muted")}>
                   {showName ? <p className="mb-0.5 text-[0.7rem] font-semibold text-primary">{m.sender?.name}</p> : null}
                   {m.attachment?.kind === "gif" ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -213,8 +239,9 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
                   {m.attachment?.kind === "file" ? (
                     <ChatFile att={m.attachment} mine={m.mine} onLoad={() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }} />
                   ) : null}
-                  {m.body ? <p className="whitespace-pre-wrap break-words"><LinkedText text={m.body} /></p> : null}
-                  <p className={cn("mt-0.5 text-right text-[0.62rem]", m.mine ? "text-primary-foreground/70" : "text-muted-foreground")}>{time(m.created_at)}</p>
+                  {m.deleted ? <p>{m.mine ? "You deleted this message" : "Message deleted"}</p>
+                    : m.body ? <p className="whitespace-pre-wrap break-words"><LinkedText text={m.body} /></p> : null}
+                  <p className={cn("mt-0.5 text-right text-[0.62rem]", m.mine && !m.deleted ? "text-primary-foreground/70" : "text-muted-foreground")}>{time(m.created_at)}</p>
                 </div>
               </div>
             </div>

@@ -2,15 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Check, Loader2, MessageSquare, Plus, Search, Users } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, Eraser, Loader2, MessageSquare, Plus, Search, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import NotificationThread from "@/features/notifications/components/notification-thread";
 import GroupThread from "@/features/notifications/components/group-thread";
 import PeopleSide, { onSide } from "@/features/notifications/components/people-side";
-import { chatConversations, chatWith, createChatGroup } from "@/features/notifications/chat-actions";
-import { NOTIFICATIONS_CHANGED } from "@/features/notifications/active-chat";
+import { chatConversations, chatWith, clearChat, createChatGroup, markAllChatRead } from "@/features/notifications/chat-actions";
+import { NOTIFICATIONS_CHANGED, announceNotificationsChanged } from "@/features/notifications/active-chat";
 import { useLive } from "@/features/notifications/live";
 import { initialsOf } from "@/lib/format";
 import { reach } from "@/lib/reach";
@@ -99,6 +99,29 @@ export default function ChatWindow({ open, onOpenChange }) {
     if (!open) { setPicked(null); setChat(null); reset(); }
   }, [open]);
 
+  // Everything read at once (Jen, Dec 2026: "how to mark 'read'").
+  const [marking, setMarking] = useState(false);
+  const markAllRead = async () => {
+    setMarking(true);
+    const r = await reach(() => markAllChatRead());
+    setMarking(false);
+    if (!r?.ok) { toast.error(r?.error ?? "Couldn't mark them read."); return; }
+    await load();
+    announceNotificationsChanged();
+    toast.success("All caught up");
+  };
+  // A conversation cleared from my own chat (Jen, Dec 2026: "delete messages"); the other person keeps theirs.
+  const clearConversation = async () => {
+    if (!chat || !window.confirm(`Clear your conversation with ${chat.person.name}? It's cleared from your chat only: ${chat.person.name.split(" ")[0]} keeps theirs.`)) return;
+    const r = await reach(() => clearChat({ person: chat.person.id }));
+    if (!r?.ok) { toast.error(r?.error ?? "The chat couldn't be cleared."); return; }
+    setPicked(null);
+    setChat(null);
+    await load();
+    announceNotificationsChanged();
+    toast.success("Cleared from your chat");
+  };
+
   const createGroup = async () => {
     setCreating(true);
     const f = new FormData();
@@ -134,6 +157,8 @@ export default function ChatWindow({ open, onOpenChange }) {
       .sort((a, b) => (mode === "new" ? Number(talked.has(b.id)) - Number(talked.has(a.id)) : 0) || a.name.localeCompare(b.name));
   }, [list, q, mode, side]);
 
+  const anyUnread = (list?.conversations ?? []).some((c) => c.unread > 0) || (list?.groups ?? []).some((g) => g.unread > 0);
+
   const toggle = (id) => setMembers((ms) => (ms.includes(id) ? ms.filter((x) => x !== id) : [...ms, id]));
   const nameOf = (id) => list?.people?.find((p) => p.id === id)?.name ?? "";
   const isClient = (id) => Boolean(list?.people?.find((p) => p.id === id)?.client);
@@ -158,6 +183,13 @@ export default function ChatWindow({ open, onOpenChange }) {
                   <ArrowLeft className="size-4" /> {mode === "group" ? "New group" : "New chat"}
                 </button>
               )}
+              {mode === "list" && anyUnread ? (
+                <Button size="sm" variant="ghost" className="ml-auto px-2" data-chat-mark-all-read disabled={marking} onClick={markAllRead}
+                  title="Mark every conversation read">
+                  {marking ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCheck className="size-3.5" />}
+                  <span className={cn(list?.starts && "sr-only")}>Mark all read</span>
+                </Button>
+              ) : null}
               {list?.starts && mode === "list" ? (
                 <div className="flex gap-1.5">
                   <Button size="sm" variant="outline" data-chat-new onClick={() => { setMode("new"); setFind(""); }}>
@@ -275,7 +307,12 @@ export default function ChatWindow({ open, onOpenChange }) {
                     <ArrowLeft className="size-4" />
                   </Button>
                   <Avatar name={chat.person.name} />
-                  <span className="min-w-0 truncate text-sm font-semibold" data-chat-with>{chat.person.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-chat-with>{chat.person.name}</span>
+                  {chat.messages.length ? (
+                    <Button size="icon" variant="ghost" aria-label="Clear this chat for me" title="Clear chat (for you only)" data-chat-clear onClick={clearConversation}>
+                      <Eraser className="size-4" />
+                    </Button>
+                  ) : null}
                 </header>
                 {/* The thread fills what's there, its messages taking the room. */}
                 <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-2 [&>div]:flex-1 [&_[role=log]]:flex-1">

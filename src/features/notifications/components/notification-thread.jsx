@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Send, Loader2, MessageSquare, UserX, Reply, SmilePlus, Smile, X, ArrowUpRight, Check, CheckCheck, Clock } from "lucide-react";
+import { Send, Loader2, MessageSquare, UserX, Reply, SmilePlus, Smile, X, ArrowUpRight, Check, CheckCheck, Clock, Trash2 } from "lucide-react";
 import { useGrowingBox } from "@/lib/growing-box";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -11,7 +11,7 @@ import { useMounted } from "@/components/shared/local-time";
 import { useRole } from "@/components/layout/role-provider";
 import { createClient } from "@/lib/supabase/client";
 import { replyToNotification, markThreadRead, toggleReaction } from "@/features/notifications/actions";
-import { sendChatMessage } from "@/features/notifications/chat-actions";
+import { deleteChatMessage, sendChatMessage } from "@/features/notifications/chat-actions";
 import { setActiveChat, announceNotificationsChanged } from "@/features/notifications/active-chat";
 import { useLive } from "@/features/notifications/live";
 import EmojiPicker from "@/features/notifications/components/emoji-picker";
@@ -78,6 +78,7 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
   const [extra, setExtra] = useState([]); // sent or received since the page loaded
   const [seen, setSeen] = useState({}); // read receipts that arrived live: id -> read_at
   const [rx, setRx] = useState({}); // reactions changed since the page loaded: id -> [{ emoji, user_id }]
+  const [gone, setGone] = useState({}); // messages of mine deleted here (Dec 2026): id -> true
   const [text, setText] = useState("");
   const [quote, setQuote] = useState(null); // the message being replied to
   const [recording, setRecording] = useState(false);
@@ -96,8 +97,9 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
     return [...byId.values()]
       .map((m) => (seen[m.id] && !m.read_at ? { ...m, read_at: seen[m.id] } : m))
       .map((m) => (rx[m.id] ? { ...m, reactions: rx[m.id] } : m))
+      .map((m) => (gone[m.id] ? { ...m, deleted: true, body: "", title: "Message deleted", attachment: null, reactions: [], link: null } : m))
       .sort(byTime);
-  }, [initial, extra, seen, rx]);
+  }, [initial, extra, seen, rx, gone]);
   const byId = useMemo(() => new Map(messages.map((m) => [m.id, m])), [messages]);
   const ids = useRef(new Set());
   ids.current = new Set(messages.map((m) => m.id));
@@ -292,6 +294,15 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
     });
   };
 
+  // A message I sent, deleted for us both (Jen, Dec 2026): "Message deleted" in its place.
+  const remove = (m) => {
+    if (typeof m.id !== "number" || !window.confirm("Delete this message? It's deleted for both of you.")) return;
+    setGone((g) => ({ ...g, [m.id]: true }));
+    reach(() => deleteChatMessage(m.id)).then((res) => {
+      if (!res.ok) { setGone((g) => { const { [m.id]: _, ...rest } = g; return rest; }); toast.error(res.error); }
+    });
+  };
+
   const replyTo = (m) => {
     setQuote({ id: m.id, mine: m.mine, text: snippet(m) });
     requestAnimationFrame(() => boxRef.current?.focus());
@@ -335,7 +346,25 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
             const big = !att && !subject && onlyEmoji(text);
             const q = m.quote_id ? (byId.get(m.quote_id) ? { ...byId.get(m.quote_id), text: snippet(byId.get(m.quote_id)) } : m.quote ? { ...m.quote, text: snippet(m.quote) } : null) : null;
             const groups = Object.entries((m.reactions ?? []).reduce((acc, r) => { (acc[r.emoji] ??= []).push(r.user_id); return acc; }, {}));
-            const live = typeof m.id === "number" && person.active;
+            const live = typeof m.id === "number" && person.active && !m.deleted;
+            if (m.deleted) {
+              return (
+                <div key={m.id} id={`msg-${m.id}`}>
+                  {divider ? (
+                    <div className="my-2 flex items-center gap-3 text-[0.62rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                      <span className="h-px flex-1 bg-[var(--panel-border)]" />
+                      {divider}
+                      <span className="h-px flex-1 bg-[var(--panel-border)]" />
+                    </div>
+                  ) : null}
+                  <div className={cn("flex", m.mine ? "justify-end" : "justify-start")} data-message={m.mine ? "mine" : "theirs"} data-message-id={m.id} data-message-deleted>
+                    <span className="rounded-2xl border border-dashed border-[var(--panel-border)] px-3.5 py-1.5 text-sm italic text-muted-foreground">
+                      {m.mine ? "You deleted this message" : "Message deleted"}
+                    </span>
+                  </div>
+                </div>
+              );
+            }
             return (
               <div key={m.id} id={typeof m.id === "number" ? `msg-${m.id}` : undefined}>
                 {divider ? (
@@ -423,6 +452,12 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
                         className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground">
                         <Reply className="size-4" />
                       </button>
+                      {m.mine && !m.pending ? (
+                        <button type="button" onClick={() => remove(m)} aria-label="Delete this message" title="Delete" data-delete-message={m.id}
+                          className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                          <Trash2 className="size-4" />
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
