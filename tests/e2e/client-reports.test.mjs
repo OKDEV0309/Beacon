@@ -75,6 +75,20 @@ try {
   check("Top Business Classes: leads by 2-digit SIC group, named", /top business classes/i.test(sic) && /17 · Special Trade Contractors/i.test(sic)
     && /64 · Insurance Agents & Brokers/i.test(sic), sic);
 
+  section("A period and a project (Sean, Dec 2026: YTD, 3 or 6 months, custom; a project of theirs)");
+  const ranged = (from, project) => JSON.parse(sql(`select public.report_stats(${from}, public.business_today(), ${project})`));
+  const twelve = ranged("(date_trunc('month', public.business_today()) - interval '11 months')::date", P);
+  check("one project over 12 months: its 4 leads developed, the 3 appointments set on it", twelve.leads === 4 && twelve.appts === 3 && twelve.projects === 1, JSON.stringify(twelve).slice(0, 200));
+  check("…a month each, 12 of them", twelve.months.length === 12, String(twelve.months.length));
+  const three = ranged("(date_trunc('month', public.business_today()) - interval '2 months')::date", P);
+  check("3 months: only those developed in them", three.leads === 2, String(three.leads));
+  check("the DB dev project: no lead delivered", ranged("'2000-01-01'::date", Q).leads === 0);
+  await page.go(`/reports?project=${P}&rp=12m`, 3000);
+  const filtered = await until(() => page.ev("document.querySelector('[data-reports-filters]') && document.body.innerText"), { timeout: 25000 });
+  check("the page: a project picked and 12 months, the tiles theirs", /Leads vs Appointments — 12 Months/i.test(filtered) && filtered.includes(`${TAG} Appts`), filtered.slice(0, 300));
+  await page.go("/reports?rp=ytd", 3000);
+  check("…Year to Date", /Leads vs Appointments — Year to Date/i.test((await until(() => page.ev("document.querySelector('[data-months-chart]') && document.body.innerText"), { timeout: 25000 })) ?? ""));
+
   section("Projects: Active Campaigns by kind");
   await page.go("/projects", 3000);
   const tile = await until(() => page.ev(`(() => { const n = document.querySelector('[data-active-by-type]'); if (!n) return null;

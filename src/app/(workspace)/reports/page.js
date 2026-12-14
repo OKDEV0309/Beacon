@@ -17,6 +17,12 @@ import { getReps, getMyWorkload } from "@/features/users/queries";
 import { getCurrentUser } from "@/lib/server/session";
 import { getBusinessToday } from "@/lib/server/business-day";
 import AdminReports from "@/features/reports/components/admin-reports";
+import ParamSelect from "@/components/shared/param-select";
+import DateRangePicker from "@/components/shared/date-range-picker";
+import PeriodSwitch from "@/features/dashboard/components/period-switch";
+import { otherParams } from "@/features/dashboard/views";
+import { addMonths, formatRange, isIsoDate, monthStart } from "@/lib/dates";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +40,17 @@ const BAR_COLORS = [
   "var(--neon-violet)", "var(--neon-magenta)",
 ];
 
+
+// The period the tiles and the chart count (Sean, Dec 2026: "YTD, 3 months, 6 months, custom"); six months to begin with.
+const PERIODS = [["ytd", "YTD"], ["3m", "3 mo"], ["6m", "6 mo"], ["12m", "12 mo"]];
+const PERIOD_WORDS = { ytd: "Year to Date", "3m": "3 Months", "6m": "6 Months", "12m": "12 Months" };
+
+function periodOf(sp, today) {
+  if (isIsoDate(sp?.rf) && isIsoDate(sp?.rt) && sp.rf <= sp.rt) return { key: "range", from: sp.rf, to: sp.rt };
+  const key = PERIODS.some(([k]) => k === sp?.rp) ? sp.rp : "6m";
+  if (key === "ytd") return { key, from: `${today.slice(0, 4)}-01-01`, to: today };
+  return { key, from: monthStart(addMonths(today, -(Number.parseInt(key, 10) - 1))), to: today };
+}
 
 const SUBTITLE = {
   admin: "Performance across projects and reps",
@@ -59,11 +76,20 @@ export default async function ReportsPage({ searchParams }) {
     );
   }
 
+  const [sp, today, supabase] = await Promise.all([searchParams, getBusinessToday(), createClient()]);
+  const period = periodOf(sp, today);
+  // A project of theirs, or all (Sean, Dec 2026: "BTC has 7 projects"); every tile and list its.
+  const { data: projectRows } = await supabase.from("projects").select("id, name").is("deleted_at", null).order("name");
+  const projectOptions = (projectRows ?? []).map((p) => ({ value: String(p.id), label: p.name }));
+  const project = projectOptions.some((o) => o.value === String(sp?.project ?? "")) ? Number(sp.project) : null;
+  const keep = otherParams(sp, "rp", "rf", "rt");
+
   const [reps, r, mine] = await Promise.all([
     view.reps ? getReps() : null,
-    getReports(),
+    getReports({ from: period.from, to: period.to, project }),
     view.myPerformance ? getMyWorkload() : null,
   ]);
+  const periodWords = period.key === "range" ? formatRange(period.from, period.to) : PERIOD_WORDS[period.key];
 
   const maxState = Math.max(1, ...r.byState.map(([, n]) => n));
   const maxSic = Math.max(1, ...r.bySicGroup.map(([, n]) => n));
@@ -76,10 +102,10 @@ export default async function ReportsPage({ searchParams }) {
   // An agent's own bar is highlighted rather than singled out into its own chart.
   const myShare = (n, total) => (total ? Math.round((n / total) * 100) : 0);
 
-  // The tiles' charts are the same six months: their tooltips name them.
+  // The tiles' charts are the period's months: their tooltips name them.
   const monthNames = r.months.map((m) => m.label);
   const tiles = [
-    { label: "Leads Delivered", value: r.leads.toLocaleString(), note: `${r.projects} campaigns`,
+    { label: "Leads Delivered", value: r.leads.toLocaleString(), note: project ? periodWords : `${periodWords} · ${r.projects} campaigns`,
       icon: Target, accent: "var(--neon-cyan)", series: r.months.map((m) => m.leads), seriesLabels: monthNames },
     { label: "Appointments Set", value: r.appts.toLocaleString(), note: `${r.conversion}% of leads`,
       icon: CalendarCheck, accent: "var(--neon-emerald)", series: r.months.map((m) => m.appts), seriesLabels: monthNames },
@@ -92,6 +118,18 @@ export default async function ReportsPage({ searchParams }) {
     <>
       <Topbar title="Reports" sub={SUBTITLE[role] ?? SUBTITLE.client} />
       <div className="flex-1 space-y-4 p-4 sm:p-6">
+        <div className="flex flex-wrap items-center gap-2" data-reports-filters>
+          {projectOptions.length > 1 ? (
+            <ParamSelect name="project" label="Project" value={project ? String(project) : ""} options={projectOptions} placeholder="All projects" clears={[]} />
+          ) : null}
+          <PeriodSwitch param="rp" current={period.key} params={keep} options={PERIODS} base="/reports" />
+          <form action="/reports" className="inline-flex">
+            {Object.entries(keep).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+            <DateRangePicker key={`${sp?.rf}:${sp?.rt}`} fromName="rf" toName="rt" defaultFrom={period.key === "range" ? period.from : undefined}
+              defaultTo={period.key === "range" ? period.to : undefined} max="today" maxDays={3660} active={period.key === "range"} />
+          </form>
+          <span className="text-xs text-muted-foreground" data-reports-period>{formatRange(period.from, period.to)}</span>
+        </div>
         <div className="expand-row grid grid-cols-1 gap-4 sm:grid-cols-2 xl:flex" data-from="xl">
           {tiles.map((t, i) => (
             <StatTile key={t.label} {...t} className="animate-pop-in"
@@ -131,7 +169,7 @@ export default async function ReportsPage({ searchParams }) {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {/* The chart sets this row's height; the call results beside it scroll within it. */}
           <Card className="flex flex-col lg:col-span-2">
-            <SectionHeader label="Leads vs Appointments — 6 Months" icon={BarChart3} />
+            <SectionHeader label={`Leads vs Appointments — ${periodWords}`} icon={BarChart3} />
             <div className="flex flex-1 flex-col p-5">
               {/* Figures up the left and a bar/line/area menu (client, Nov 2026); hovering a month shows its figures. */}
               <ReportChart id="reports-months" className="flex-1" height="min-h-56 flex-1 lg:min-h-72"

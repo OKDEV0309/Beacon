@@ -66,9 +66,14 @@ export async function getLeadVolume() {
   return Array.isArray(data) ? data : [];
 }
 
-export async function getReports() {
+export async function getReports({ from = null, to = null, project = null } = {}) {
   const supabase = await createClient();
-  const { data: r, error } = await supabase.rpc("report_stats");
+  // Over a period and for one project (Sean, Dec 2026: YTD, 3 or 6 months, a range; a project of theirs).
+  // Before its migration (20270518), the six months to date, every project.
+  let { data: r, error } = from && to
+    ? await supabase.rpc("report_stats", { p_from: from, p_to: to, p_project: project })
+    : await supabase.rpc("report_stats");
+  if (error?.code === "PGRST202") ({ data: r, error } = await supabase.rpc("report_stats"));
   if (error) throw error;
 
   const leads = r?.leads ?? 0;
@@ -91,7 +96,7 @@ export async function getReports() {
     // [[2-digit SIC group, count], ...] — the top eight, most first (Top Business Classes).
     bySicGroup: r?.by_sic_group ?? [],
     apptByStatus: r?.appt_by_status ?? {},
-    // Six months, oldest first: { key: "2026-09", label: "Sep", leads, appts }; leads by the month developed.
+    // Each month of the period, oldest first: { key: "2026-09", label: "Sep", leads, appts }; leads by the month developed.
     months: r?.months ?? [],
   };
 }
