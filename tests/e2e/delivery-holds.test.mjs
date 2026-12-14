@@ -58,7 +58,7 @@ try {
   section("A Lead, held");
   await sean.go(`/leads/${church}`, 4000);
   await pick(sean, "Lead");
-  await until(() => sean.ev(`!!document.querySelector('textarea[name="notes"]')`));
+  await until(() => sean.ev(`!!document.querySelector('textarea[data-client-note]')`));
   await sean.click("button", "Save:");
   const held = await until(() => { const h = hold(church); return h.length ? h : null; }, { timeout: 15000 });
   await sleep(2500);

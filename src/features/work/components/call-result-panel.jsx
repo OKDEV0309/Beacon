@@ -35,7 +35,7 @@ const GROUPS = [
  * time (a Lead or an Appointment its Ultimate X-Date too, kept on the Coverage
  * tab, not asked for here: it is pointed to when missing); one that sends the
  * client the lead sheet, the notes written for them ("Client notes",
- * `clientNote` on file to start from). The call notes stay internal. Saving
+ * `clientNote` on file to start from), and no internal call notes beside them (Sean, Dec 2026). Saving
  * moves on to the next name when the sheet was opened from a call list, but for
  * an account manager or administrator (`holdOnWin`) a Lead or an Appointment
  * stays on the sheet (Sean, Nov 2026: to email them about it, which needs it
@@ -109,7 +109,9 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
     setState(EMPTY);
     requestAnimationFrame(() => {
       const first = detailsRef.current?.querySelector("input:not([type=hidden]), select");
-      (first ?? notesRef.current)?.focus();
+      // A result that tells the client: their notes (Sean, Dec 2026: confirmations went in the internal call notes).
+      const clientBox = detailsRef.current?.closest("form")?.querySelector("[data-client-note]");
+      (first ?? clientBox ?? notesRef.current)?.focus();
     });
   };
 
@@ -248,9 +250,14 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
               </Field>
             ) : null}
 
-            <Field label={sendsSheet(picked) ? "Call notes" : "Notes"} error={fe("notes")} hint={sendsSheet(picked) ? "Internal: the client never sees them. Added to the lead's internal notes." : "Added to the lead's internal notes."}>
-              <StampedTextarea dictation ref={notesRef} name="notes" rows={2} maxLength={1000} defaultValue={dv("notes")} aria-invalid={invalid("notes")} />
-            </Field>
+            {/* No internal Call notes beside the Client notes (Sean, Dec 2026: "get rid of the call notes box… it defaults
+                to opening up client notes"): what is written with a lead, an appointment, a confirmation or a reschedule
+                goes to the client. Internal notes stay on the lead's Notes. */}
+            {sendsSheet(picked) ? null : (
+              <Field label="Notes" error={fe("notes")} hint="Added to the lead's internal notes.">
+                <StampedTextarea dictation ref={notesRef} name="notes" rows={2} maxLength={1000} defaultValue={dv("notes")} aria-invalid={invalid("notes")} />
+              </Field>
+            )}
 
             {/* What is missing, all at once, as the old system said it. */}
             {state.error && state.fieldErrors ? (

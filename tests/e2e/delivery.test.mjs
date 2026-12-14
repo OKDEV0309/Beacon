@@ -61,7 +61,7 @@ try {
   section("A Lead goes to the client");
   await sean.go(`/leads/${church}`, 4000);
   await pick(sean, "Lead");
-  await until(() => sean.ev(`!!document.querySelector('textarea[name="notes"]')`));
+  await until(() => sean.ev(`!!document.querySelector('textarea[data-client-note]')`));
   await sean.click("button", "Save:");
   check("the sheet is emailed to the project's delivery address", Boolean(await until(() => sent(SHEET_TO).length === 1, { timeout: 15000 })), JSON.stringify(mail.messages.map((m) => m.to)));
   const full = sent(SHEET_TO)[0];

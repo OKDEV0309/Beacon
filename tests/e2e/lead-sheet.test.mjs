@@ -49,6 +49,10 @@ const clientCompany = sql(`select coalesce(company_id::text, 'null') from public
 sql(`update public.users set company_id=${company} where id=${CLIENT_USER}`);
 const tomorrow = sql("select ((now() at time zone public.business_tz())::date + 1)::text");
 
+// The appointment's day typed into the date picker as a person would (its hidden field follows): "MM/DD/YYYY".
+const typeDay = (page, iso) => page.ev(`(() => { const el = document.querySelector('form input:not([type=hidden])'); el.focus();
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(`${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`)});
+  el.dispatchEvent(new Event('input', { bubbles: true })); el.blur(); })()`);
 const mail = await startMailCatcher(2525);
 const browser = await launchBrowser();
 const sent = (to) => mail.messages.filter((m) => m.to.includes(to));
@@ -61,12 +65,11 @@ try {
   const mike = await (await browser.newContext({ as: "mike@beacon.test" })).newPage();
   await mike.go(`/leads/${lead}`, 4000);
   await pick(mike, "Appointment");
-  check("an appointment asks for the “Client notes”, the call notes marked internal",
+  check("an appointment asks for the “Client notes”, with no internal call notes beside them (Sean, Dec 2026)",
     Boolean(await until(() => mike.ev(`!!document.querySelector('textarea[data-client-note]')`)))
-    && /Internal: the client never sees them/.test(await mike.text()));
-  await mike.fill('input[name="appt_date"]', tomorrow);
+    && !(await mike.ev(`!!document.querySelector('textarea[name="notes"]')`)));
+  await typeDay(mike, tomorrow);
   await mike.fill('select[name="appt_time"]', "10:00 AM");
-  await mike.fill('textarea[name="notes"]', "INTERNAL-CALL-NOTE spoke with Daniel");
   await mike.fill("textarea[data-client-note]", NOTE);
   await mike.click("button", "Save:");
   check("saved: the note is the lead's note for the client", Boolean(await until(() => sql(`select client_note from public.leads where id = ${lead}`) === NOTE)),
@@ -112,8 +115,8 @@ try {
   check("a made-up link gets no calendar file", (await fetch(`${APP_URL}/sheet/AAAA.BBBB/appointment.ics`)).status === 404);
 
   section("Moving it: the notes keep a trail");
-  check("the call notes were added to the lead's internal notes",
-    /INTERNAL-SECRET[\s\S]*INTERNAL-CALL-NOTE spoke with Daniel/.test(sql(`select notes from public.lead_notes where lead_id = ${lead}`)));
+  check("the lead's internal notes kept as they were: nothing internal is written with an appointment",
+    /INTERNAL-SECRET/.test(sql(`select notes from public.lead_notes where lead_id = ${lead}`)) && !sql(`select notes from public.lead_notes where lead_id = ${lead}`).includes("Appt set with Daniel"));
   await mike.go(`/leads/${lead}`, 4000);
   await pick(mike, "Appointment");
   await until(() => mike.ev(`!!document.querySelector('textarea[data-client-note]')`));
@@ -130,7 +133,7 @@ try {
   const stampRe = /\n(\d{1,2}\/\d{1,2}\/\d{2} [a-z0-9._-]+:) $/;
   check("stepping into them begins a new line under them, with the day and who is writing", begun.startsWith(`${NOTE}\n`) && stampRe.test(begun), JSON.stringify(begun));
   await mike.ev(`(() => { const t = document.querySelector('textarea[data-client-note]'); t.value += 'Moved to 11am, Henry has a conflict'; })()`);
-  await mike.fill('input[name="appt_date"]', tomorrow);
+  await typeDay(mike, tomorrow);
   await mike.fill('select[name="appt_time"]', "11:00 AM");
   await mike.click("button", "Save:");
   const trail = `${NOTE}\n${begun.match(stampRe)?.[1]} Moved to 11am, Henry has a conflict`;
