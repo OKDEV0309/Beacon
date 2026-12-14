@@ -4,6 +4,7 @@ import { Children, cloneElement, isValidElement, useCallback, useEffect, useId, 
 import { Check, ChevronDown, Search } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { liveProblem, markTyped } from "@/lib/live-check";
 
 // A list this long opens with a search box (Oct 2026): type to find, rather than scroll.
 const SEARCH_FROM = 13;
@@ -222,24 +223,64 @@ function SearchSelect({ selectRef, own, options, className, children, disabled, 
 export function Field({ label, children, className, hint, error, required }) {
   const id = useId();
   const noteId = `${id}-note`;
-  const note = error || hint;
+  const wrap = useRef(null);
+  // Checked as it's typed (Dec 2026): an email, phone, ZIP, website… held to the server's own rules when the field is
+  // left, and again as it's put right, so it's said before the save rather than after.
+  const [live, setLive] = useState(null);
+  // Typed in since the server's last word: its message (about what was there) no longer stands.
+  const [edited, setEdited] = useState(false);
+  useEffect(() => setEdited(false), [error]);
+
+  const controls = () => [...(wrap.current?.querySelectorAll("input, textarea") ?? [])];
+  const recheck = () => {
+    const msg = controls().map(liveProblem).find(Boolean) ?? null;
+    setLive(msg);
+    return msg;
+  };
+
+  // A save: the server's answer to it is what stands now (even one the same as last time's), and every message it
+  // has comes back at once (a save isn't stopped here: the server would also say what's missing elsewhere).
+  useEffect(() => {
+    const form = wrap.current?.closest("form");
+    if (!form) return undefined;
+    const onSubmit = (e) => { if (e.target === form) setEdited(false); };
+    // Reset (as a form is after its save): what it held is gone, and so is what was said about it.
+    const onReset = () => setLive(null);
+    document.addEventListener("submit", onSubmit, true);
+    form.addEventListener("reset", onReset);
+    return () => { document.removeEventListener("submit", onSubmit, true); form.removeEventListener("reset", onReset); };
+  }, []);
+
+  // The server's word on the last save stands until the field is typed in again; then what's typed is what's said.
+  const shownError = !edited && error ? error : live;
+  const note = shownError || hint;
   const only = Children.count(children) === 1 && isValidElement(children) ? children : null;
   const controlId = only?.props.id ?? id;
+  const ariaInvalid = !edited && error ? only?.props["aria-invalid"] : live ? true : edited ? undefined : only?.props["aria-invalid"];
   const control = only
     ? cloneElement(only, {
         id: controlId,
         "aria-describedby": [only.props["aria-describedby"], note ? noteId : null].filter(Boolean).join(" ") || undefined,
+        "aria-invalid": ariaInvalid,
       })
     : children;
   return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
+    <div ref={wrap} className={cn("flex flex-col gap-1.5", className)} data-live-invalid={live ? "" : undefined}
+      onBlur={(e) => { if (e.target.matches?.("input, textarea")) recheck(); }}
+      onInput={(e) => {
+        if (!e.target.matches?.("input, textarea")) return;
+        markTyped(e.target);
+        setEdited(true);
+        // Put right as it's typed: the message goes as soon as it's right (it only appears on leaving the field).
+        if (live && !liveProblem(e.target)) recheck();
+      }}>
       <Label htmlFor={only ? controlId : undefined}>
         {label}
         {required ? <span className="ml-0.5 text-destructive" aria-hidden>*</span> : null}
       </Label>
       {control}
-      {error ? (
-        <p id={noteId} role="alert" className="text-[0.7rem] font-medium text-destructive">{error}</p>
+      {shownError ? (
+        <p id={noteId} role="alert" className="text-[0.7rem] font-medium text-destructive" data-field-error>{shownError}</p>
       ) : hint ? (
         <p id={noteId} className="text-[0.7rem] text-muted-foreground">{hint}</p>
       ) : null}

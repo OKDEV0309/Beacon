@@ -118,11 +118,11 @@ export default function ClientForm({ client, groups = [], zones = [], reps = [],
                 <Input name="state" defaultValue={dv("state")} maxLength={2} aria-invalid={invalid("state")} />
               </Field>
               <Field label="ZIP" error={fe("zip")}>
-                <Input name="zip" defaultValue={dv("zip")} maxLength={10} aria-invalid={invalid("zip")} />
+                <Input name="zip" defaultValue={dv("zip")} maxLength={10} inputMode="numeric" autoComplete="postal-code" aria-invalid={invalid("zip")} />
               </Field>
             </div>
             <Field label="Website" error={fe("website")}>
-              <Input name="website" defaultValue={dv("website")} maxLength={120} aria-invalid={invalid("website")} />
+              <Input name="website" defaultValue={dv("website")} maxLength={120} inputMode="url" aria-invalid={invalid("website")} />
             </Field>
             <Field label="Time zone" error={fe("timezone_id")}>
               <Select name="timezone_id" defaultValue={dv("timezone_id", "") ?? ""} aria-invalid={invalid("timezone_id")}>

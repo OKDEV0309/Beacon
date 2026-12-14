@@ -2,6 +2,7 @@
 // turns off the insurance fields (its tabs, the Business details, the key date, the policy lines) and adds fields
 // of its own; a client is given one, and its leads show that layout. No type: Insurance, as before.
 // Pure, so the pages, the forms and the actions share it.
+import { rules } from "./validate.js";
 
 import { POLICY_LINES } from "./coverage.js";
 
@@ -98,6 +99,8 @@ const INFO_SECTION_OF = Object.fromEntries(BUILTIN_FIELDS.info.filter((f) => f.i
 export const CUSTOM_TYPES = [
   ["text", "Text"], ["number", "Number"], ["percent", "Percent"], ["date", "Date"], ["yesno", "Yes / No"],
   ["select", "List: pick one"], ["multi", "List: pick several"],
+  // Checked as they're typed and when saved, as the lead's own are (Dec 2026).
+  ["email", "Email"], ["phone", "Phone"], ["website", "Website"],
 ];
 
 /** The kinds with a list of choices (Sean, Nov 2026: "drop down with answers like the carrier field"). */
@@ -185,6 +188,9 @@ export function cleanFields(input) {
   return { fields: { builtin, custom: business.custom, info_custom: info.custom } };
 }
 
+/** The kinds held to a rule: the same ones as the lead's own email, phone and website. */
+const CHECKED = { email: (v) => rules.email(v), phone: (v) => rules.phone(v), website: (v) => rules.website(v) };
+
 /**
  * A lead's answers to its type's own fields, from a form (each `custom.<id>`), checked against the field's kind:
  * a number a number (a percent too, its % left off), a date YYYY-MM-DD, Yes or No, a list's choice one of its
@@ -217,6 +223,10 @@ export function customFromForm(custom, formData, prefix = "custom.") {
     } else if (f.type === "select") {
       if (!(f.options ?? []).includes(raw)) return { error: `${f.label}: choose one of its choices`, field: name };
       values[f.id] = raw;
+    } else if (CHECKED[f.type]) {
+      const problem = CHECKED[f.type](raw);
+      if (problem) return { error: `${f.label}: ${problem.charAt(0).toLowerCase()}${problem.slice(1)}`, field: name };
+      values[f.id] = raw.slice(0, 254);
     } else {
       values[f.id] = raw.slice(0, 500);
     }

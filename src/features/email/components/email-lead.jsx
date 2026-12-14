@@ -181,6 +181,7 @@ export default function EmailLead({ leadId, company, to, contact, sender, admin,
                 name="to"
                 type="email"
                 inputMode="email"
+                data-validate="mailbox"
                 autoComplete="off"
                 maxLength={254}
                 defaultValue={dv("to")}

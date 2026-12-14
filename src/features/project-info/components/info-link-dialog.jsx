@@ -92,7 +92,7 @@ export default function InfoLinkDialog({ projectId, defaultTo = "", defaultName 
               <Input name="name" defaultValue={dv("name")} maxLength={120} aria-invalid={invalid("name")} autoComplete="off" />
             </Field>
             <Field label="Email it to" required error={fe("to")}>
-              <Input name="to" type="email" defaultValue={dv("to")} maxLength={254} aria-invalid={invalid("to")} autoFocus />
+              <Input name="to" type="email" data-validate="mailbox" defaultValue={dv("to")} maxLength={254} aria-invalid={invalid("to")} autoFocus />
             </Field>
           </div>
           <Field label="Or copy the link to send yourself">

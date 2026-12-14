@@ -179,7 +179,7 @@ export default function ProjectInfoForm({ info, carriers: carrierNames = [], act
           ) : null}
           {on("info_email") ? (
           <Field label={L("info_email", "Agent email")} error={fe("agent_email")}>
-            <Input name="agent_email" type="email" defaultValue={dv("agent_email") ?? ""} maxLength={254} aria-invalid={invalid("agent_email")} />
+            <Input name="agent_email" type="email" data-validate="mailbox" defaultValue={dv("agent_email") ?? ""} maxLength={254} aria-invalid={invalid("agent_email")} />
           </Field>
           ) : null}
         </div>
@@ -204,7 +204,7 @@ export default function ProjectInfoForm({ info, carriers: carrierNames = [], act
               <Input name={`producer_last_${n}`} value={p.last} onChange={(e) => setProducer(i, "last", e.target.value)} maxLength={40}
                 placeholder="Last name" aria-label={`Producer ${n}: last name`} aria-invalid={invalid(`producer_last_${n}`)} />
               <div className="col-span-2 sm:col-span-1">
-                <Input name={`producer_email_${n}`} type="email" value={p.email} onChange={(e) => setProducer(i, "email", e.target.value)} maxLength={254}
+                <Input name={`producer_email_${n}`} type="email" data-validate="mailbox" value={p.email} onChange={(e) => setProducer(i, "email", e.target.value)} maxLength={254}
                   placeholder="Email" aria-label={`Producer ${n}: email`} aria-invalid={invalid(`producer_email_${n}`)} />
                 {fe(`producer_email_${n}`) ? <p role="alert" className="mt-1 text-[0.7rem] font-medium text-destructive">{fe(`producer_email_${n}`)}</p> : null}
               </div>

@@ -94,7 +94,7 @@ export default function SettingsForm({ settings, mailServer }) {
               </p>
             </div>
             <Field label="From address" error={fe("mail_from")} hint="Emails to leads go out from this address under the sender's name; replies go to the sender.">
-              <Input name="mail_from" type="email" inputMode="email" maxLength={120} defaultValue={dv("mail_from", mail.from ?? "")} aria-invalid={inv("mail_from")} />
+              <Input name="mail_from" type="email" data-validate="mailbox" inputMode="email" maxLength={120} defaultValue={dv("mail_from", mail.from ?? "")} aria-invalid={inv("mail_from")} />
             </Field>
           </div>
         </Card>

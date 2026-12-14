@@ -118,7 +118,8 @@ try {
   section("Nothing goes out until the email is complete");
   await write(sean, { to: `${DANA}, boss@capitalins.test`, subject: "", body: "" });
   await send(sean);
-  const refused = await until(() => dialog(sean).then((x) => x?.alerts && x));
+  // The address is said to be wrong as soon as it's left (Dec 2026); the server's reply names all three.
+  const refused = await until(() => dialog(sean).then((x) => (/Give the email a subject/.test(x?.alerts ?? "") ? x : null)), { timeout: 8000 });
   check("two addresses, no subject and no message are each named",
     /Enter one email address/.test(refused?.alerts) && /Give the email a subject/.test(refused?.alerts) && /Write the email first/.test(refused?.alerts), refused?.alerts);
   check("…and nothing reached the mail server, or the history", mail.messages.length === 0 && kept(roofing).length === 0);

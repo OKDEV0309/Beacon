@@ -3,6 +3,7 @@
 import { useState } from "react";
 import DatePicker from "@/components/shared/date-picker";
 import PickList from "@/components/shared/pick-list";
+import PhoneInput from "@/components/shared/phone-input";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/field";
 
@@ -32,6 +33,9 @@ export default function CustomFieldInput({ field: f, name, value, invalid, data 
       </Select>
     );
   }
+  if (f.type === "phone") return <PhoneInput name={name} defaultValue={String(text)} invalid={invalid} {...data} />;
+  if (f.type === "email") return <Input name={name} type="email" inputMode="email" defaultValue={String(text)} maxLength={254} aria-invalid={invalid} {...data} />;
+  if (f.type === "website") return <Input name={name} inputMode="url" data-validate="website" defaultValue={String(text)} maxLength={254} aria-invalid={invalid} {...data} />;
   const numeric = f.type === "number" || f.type === "percent";
   const input = <Input name={name} defaultValue={String(text)} inputMode={numeric ? "decimal" : undefined} maxLength={numeric ? 20 : 500} aria-invalid={invalid} {...data}
     className={f.type === "percent" ? "pr-7" : undefined} />;

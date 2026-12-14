@@ -114,6 +114,19 @@ export const rules = {
       ? "Enter a URL starting with https:// or a path starting with /"
       : null,
 
+  /** A website: example.com, www.example.com/page or https://example.com (no spaces, a real-looking domain). */
+  website: (v) =>
+    !empty(v) && !/^(https?:\/\/)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(:\d{1,5})?([/?#][^\s]*)?$/i.test(str(v))
+      ? "Enter a website like example.com or https://www.example.com"
+      : null,
+
+  /** Several email addresses, separated by commas or semicolons. */
+  emails: (v) => {
+    if (empty(v)) return null;
+    const bad = str(v).split(/[,;]/).map((x) => x.trim()).filter((x) => x && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(x));
+    return bad.length ? `Not an email address: ${bad.slice(0, 3).join(", ")}` : null;
+  },
+
   hostname: (v) =>
     !empty(v) && !/^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/i.test(str(v))
       ? "Enter a hostname like smtp.example.com"
@@ -183,7 +196,7 @@ export const REMINDER_TIMES = Array.from({ length: 64 }, (_, i) => {
   return `${((h + 11) % 12) + 1}:${String(minutes % 60).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 });
 
-const { required, max, email, mailbox, phone, date, time12, int, num, id, oneOf, stateCode, zip, urlOrPath, username } = rules;
+const { required, max, email, mailbox, phone, date, time12, int, num, id, oneOf, stateCode, zip, urlOrPath, username, website } = rules;
 
 /**
  * A path inside this app, or the fallback. Used wherever a URL parameter
@@ -222,7 +235,7 @@ export const schemas = {
     contact2_mobile: [phone],
     contact2_email: [email, max(120)],
     producer_name: [max(80)],
-    website: [max(120)],
+    website: [website, max(120)],
     address: [max(120)],
     city: [max(60)],
     state: [stateCode],
@@ -429,7 +442,7 @@ export const schemas = {
 
   // A client's website (their branding).
   branding: {
-    website: [max(200)],
+    website: [website, max(200)],
   },
 
   // A note on a time of day on a project's calendar.
@@ -639,7 +652,7 @@ export const schemas = {
     city: [max(60)],
     state: [stateCode],
     zip: [zip],
-    website: [max(120)],
+    website: [website, max(120)],
     status: [oneOf(["active", "paused", "completed"])],
     agency_group_id: [id],
     timezone_id: [id],
