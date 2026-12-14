@@ -768,6 +768,8 @@ export default async function LeadSheet({ params, searchParams }) {
                   followUp={followUp}
                   ultimateXdate={ins?.ultimate_xdate ?? null}
                   renewalHint={renewalHint}
+                  xdateLabel={view.hidden("ultimate_xdate") ? "Ultimate X-Date" : view.label("ultimate_xdate")}
+                  coverageLabel={view.hidden("tab_coverage") ? "Coverage" : view.label("tab_coverage")}
                   clientNote={r.client_note ?? ""}
                   currentAppt={movable}
                   timeZone={tz}

@@ -31,8 +31,9 @@ const GROUPS = [
  * The call result buttons on the right of a lead sheet: the results for the
  * lead's project type, and, when the name has an appointment waiting, the
  * confirmation follow-up. Choosing a result asks for what it needs (each
- * button's own description shows on hover): a Lead or an Appointment its
- * Ultimate X-Date, an appointment its date and time; one that sends the
+ * button's own description shows on hover): an appointment its date and
+ * time (a Lead or an Appointment its Ultimate X-Date too, kept on the Coverage
+ * tab, not asked for here: it is pointed to when missing); one that sends the
  * client the lead sheet, the notes written for them ("Client notes",
  * `clientNote` on file to start from). The call notes stay internal. Saving
  * moves on to the next name when the sheet was opened from a call list, but for
@@ -40,7 +41,7 @@ const GROUPS = [
  * stays on the sheet (Sean, Nov 2026: to email them about it, which needs it
  * saved, or check it over), and Next name on the call list bar moves on.
  */
-export default function CallResultPanel({ leadId, listId, projectType, results, followUp, ultimateXdate = null, renewalHint = null, clientNote = "", currentAppt = null, timeZone = null, calendarProjectId = null, holdOnWin = false, correction = null }) {
+export default function CallResultPanel({ leadId, listId, projectType, results, followUp, ultimateXdate = null, renewalHint = null, xdateLabel = "Ultimate X-Date", coverageLabel = "Coverage", clientNote = "", currentAppt = null, timeZone = null, calendarProjectId = null, holdOnWin = false, correction = null }) {
   // The slot being chosen for an appointment is told to the warning under it (taken, or blocked out, on the project's calendar).
   const [slotControl, tellSlot] = useSlotControl();
   const router = useNavigationRouter();
@@ -170,13 +171,15 @@ export default function CallResultPanel({ leadId, listId, projectType, results, 
         {picked ? (
           <div className="space-y-3 border-t border-[var(--panel-border)] pt-4">
             <div ref={detailsRef} className="space-y-3">
-              {needsXdate(picked) ? (
-                <Field label="Ultimate X-Date" required error={fe("ultimate_xdate")}
-                  hint={ultimateXdate ? "On file. Change it if the contact gave a different date."
-                    : renewalHint ? `Not confirmed yet. ${renewalHint}: confirm it with the contact.` : "Ask the contact for the renewal date."}>
-                  <DatePicker name="ultimate_xdate" required defaultValue={dv("ultimate_xdate", ultimateXdate ?? "")} invalid={invalid("ultimate_xdate")}
-                    aria-label="Ultimate X-Date" future />
-                </Field>
+              {/* No X-Date box here (Sean, Dec 2026: managers typed the appointment's date into it): the Ultimate
+                  X-Date is kept on the Coverage tab, and a Lead or an Appointment without one is pointed there. */}
+              {needsXdate(picked) && !ultimateXdate ? (
+                <p data-xdate-missing className="rounded-md border border-amber-400/40 bg-amber-400/5 px-3 py-2 text-xs">
+                  <span className="font-semibold text-amber-300">No {xdateLabel} on file.</span>{" "}
+                  <span className="text-muted-foreground">
+                    {renewalHint ? `${renewalHint}. ` : ""}Confirm it with the contact and add it on the {coverageLabel} tab before saving.
+                  </span>
+                </p>
               ) : null}
 
               {picked.effect === "appointment" || picked.effect === "reschedule" ? (

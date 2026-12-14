@@ -105,13 +105,14 @@ try {
   check("the first name stays on the list, called once", lead(names[0]).result === "Viable-Left Message" && lead(names[0]).weight === 1);
 
   await pick(sean, "Lead");
-  check("a Lead asks for the Ultimate X-Date", await until(() => sean.ev(`!!document.querySelector('input[name="ultimate_xdate"]')`)));
+  // No X-Date box with the result (Sean, Dec 2026: managers typed the appointment's date into it): pointed to Coverage.
+  check("a Lead with no Ultimate X-Date says to add it on the Coverage tab, with no box for it",
+    Boolean(await until(() => sean.ev(`/Coverage tab/.test(document.querySelector('[data-xdate-missing]')?.textContent ?? '') && !document.querySelector('input[name="ultimate_xdate"]')`))));
   await sean.click("button", "Save:");
-  check("saving without it says what is missing", Boolean(await until(() => sean.ev(`[...document.querySelectorAll('[role=alert]')].some((e) => /Missing the Ultimate X-Date/.test(e.textContent))`))));
+  check("saving without it says what is missing", Boolean(await until(() => sean.ev(`[...document.querySelectorAll('[role=alert]')].some((e) => /Missing the Ultimate X-Date.{0,4}add it on the Coverage tab/.test(e.textContent))`))));
   check("…and records nothing", lead(names[1]).weight === 0 && lead(names[1]).stage === "dbdev");
-  // Typed into the date box, as a person would; leaving it sets the date.
-  await sean.fill('input[aria-label="Ultimate X-Date"]', "3/1/27");
-  await sean.ev("document.activeElement?.blur()");
+  // Added on the Coverage tab (as if saved there), the same result saves with it.
+  sql(`insert into public.insurance_details (lead_id, ultimate_xdate) values (${names[1]}, '2027-03-01')`);
   await save(sean);
   check("…with it, the X-date is on the record", sql(`select ultimate_xdate from public.insurance_details where lead_id=${names[1]}`) === "2027-03-01");
   const promoted = lead(names[1]);
@@ -124,13 +125,12 @@ try {
   await sleep(1200);
 
   await pick(sean, "Appointment-Phone");
-  check("an appointment result asks for the X-date, date and time", await sean.ev(`!!document.querySelector('input[name="ultimate_xdate"]') && !!document.querySelector('input[name="appt_date"]') && !!document.querySelector('select[name="appt_time"]')`));
+  check("an appointment result asks for the date and time, not the X-date", await sean.ev(`!document.querySelector('input[name="ultimate_xdate"]') && !!document.querySelector('[data-xdate-missing]') && !!document.querySelector('input[name="appt_date"]') && !!document.querySelector('select[name="appt_time"]')`));
   await sean.click("button", "Save:");
   const missing = await until(() => sean.ev(`[...document.querySelectorAll('[role=alert]')].map((e) => e.textContent).find((t) => /^Missing/.test(t)) ?? ''`));
   check("saving with nothing filled in names everything missing at once", /Ultimate X-Date/.test(missing) && /appointment date/.test(missing) && /appointment time/.test(missing), missing);
   check("…and records nothing", lead(names[2]).weight === 0);
-  await sean.fill('input[aria-label="Ultimate X-Date"]', "4/1/27");
-  await sean.ev("document.activeElement?.blur()");
+  sql(`insert into public.insurance_details (lead_id, ultimate_xdate) values (${names[2]}, '2027-04-01')`);
   await sean.fill('input[name="appt_date"]', tomorrow);
   await sean.fill('select[name="appt_time"]', "2:30 PM");
   await save(sean);

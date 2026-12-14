@@ -26,10 +26,11 @@ const FIELD_FOR = [
 ];
 
 // What a Lead or an Appointment cannot be saved without: [field, what it is, what to say beside it].
+// The Ultimate X-Date is no longer asked for with the result (Sean, Dec 2026: managers typed the appointment's
+// date into it): it is the one on file, from the Coverage tab, and a Lead or an Appointment without one is sent there.
+const NEEDS_XDATE = new Set(["promote", "appointment"]);
 const NEEDS = {
-  promote: [["ultimate_xdate", "the Ultimate X-Date", "Required for a Lead: confirm the renewal date"]],
   appointment: [
-    ["ultimate_xdate", "the Ultimate X-Date", "Required for an Appointment: confirm the renewal date"],
     ["appt_date", "the appointment date", "Choose the date"],
     ["appt_time", "the appointment time", "Choose the time"],
   ],
@@ -59,6 +60,10 @@ export async function recordCallResult(prevState, formData) {
 
   const { data: result } = await supabase.from("call_results").select("name, effect, delivers").eq("id", Number(values.result_id)).maybeSingle();
   const missing = (NEEDS[result?.effect] ?? []).filter(([field]) => !values[field]);
+  if (NEEDS_XDATE.has(result?.effect) && !values.ultimate_xdate) {
+    const { data: onFile } = await supabase.from("insurance_details").select("ultimate_xdate").eq("lead_id", leadId).maybeSingle();
+    if (!onFile?.ultimate_xdate) missing.unshift(["ultimate_xdate", "the Ultimate X-Date (add it on the Coverage tab)", "Add it on the Coverage tab"]);
+  }
   if (missing.length) {
     return fail(
       `Missing ${listed(missing.map(([, what]) => what))}.`,
