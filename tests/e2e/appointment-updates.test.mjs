@@ -142,6 +142,8 @@ try {
   check("…each carrier as given: listed, typed, or none", carriers === `auto=${TAG} Smalltown Mutual,eo=none,liability=${carrier}`, carriers);
   check("…and the window closes", Boolean(await when(client, `!document.querySelector('[data-update-dialog="${A1}"]')`, 8000)));
   check("…closed on the day given, kept with the update", sql(`select a.sold_on || '|' || (select u.closed_on from public.appointment_updates u where u.appointment_id = a.id order by u.id desc limit 1) from public.appointments a where a.id = ${A1}`) === `${closedOn}|${closedOn}`);
+  check("…the list says the day it closed, not the day it was entered (Dec 2026)",
+    Boolean(await when(client, `!!document.querySelector('[data-sold-on="${closedOn}"]') && /Closed /.test(document.querySelector('[data-sold-on="${closedOn}"]').textContent)`, 8000)));
   const inMonth = sql(`select m->>'written' from jsonb_array_elements(public.client_sales(${company}, null)->'months') m where m->>'key' = to_char('${closedOn}'::date, 'YYYY-MM')`);
   check("…and the Sale Pipeline has it in the month it closed, not this one", Number(inMonth) === 12500, inMonth);
 

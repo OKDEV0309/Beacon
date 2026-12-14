@@ -74,7 +74,9 @@ export default function ClientAppointments({ rows, carriers, today, timeZone, op
               </span>
               <div className={`text-xs ${late ? "font-semibold text-rose-400" : "text-muted-foreground"}`} data-update-meta>
                 {a.update === "sold" && a.total != null ? `${money(a.total)} written · ` : a.update === "valid_quoting" && a.potential != null ? `${money(a.potential)} potential · ` : ""}
-                {a.update === "valid_not_updated" ? due?.text ?? "Not updated by the due date"
+                {/* A sale: the day it closed, as given (Dec 2026: the day it was entered read as its date). */}
+                {a.update === "sold" && a.soldOn ? <span data-sold-on={a.soldOn}>Closed {fullDay(a.soldOn)}{a.updateBy ? ` · ${a.updateBy}` : ""}</span>
+                  : a.update === "valid_not_updated" ? due?.text ?? "Not updated by the due date"
                   : a.updateAt ? `${a.updateBy ?? "Updated"} · ${stamp(a.updateAt, timeZone)}`
                   : a.update === "no_status" ? (invalid ? "Found invalid · no update needed" : due?.text) : "Not yet held"}
               </div>

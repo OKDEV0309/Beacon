@@ -121,6 +121,12 @@ export async function deleteAppointment(formData) {
  * database checks it is theirs, keeps the update and tells the
  * administrators and the manager who set it.
  */
+/** Whether a YYYY-MM-DD is today, or a day either side of it (the browser's day and the business's can differ). */
+function nearToday(iso) {
+  const at = Date.parse(`${iso}T12:00:00Z`);
+  return Number.isFinite(at) && Math.abs(at - Date.now()) <= 36 * 3600 * 1000;
+}
+
 export async function updateAppointmentStatus(prevState, formData) {
   const id = idFrom(formData, "appointment_id");
   if (!id) return fail("Missing appointment.");
@@ -153,8 +159,17 @@ export async function updateAppointmentStatus(prevState, formData) {
   const supabase = await createClient();
   const args = { p_appointment_id: id, p_status: status, p_note: note, p_potential_premium: potential, p_sold_lines: lines };
   let { data, error } = await supabase.rpc("update_appointment_status", { ...args, p_closed_on: closedOn });
-  // Before the database takes the date closed (20270502100000_sale_date_closed.sql): the update without it.
-  if (error?.code === "PGRST202") ({ data, error } = await supabase.rpc("update_appointment_status", args));
+  // Before the database takes the date closed (20270502100000_sale_date_closed.sql): the update without it, but not
+  // a sale closed on another day, which would quietly be kept as closed today (Sean, Dec 2026: back-dated sales
+  // corrections all came back as the day they were entered).
+  if (error?.code === "PGRST202") {
+    if (status === "sold" && !nearToday(closedOn)) {
+      console.error("[appointments] update_appointment_status() has no p_closed_on: run 20270502100000_sale_date_closed.sql");
+      return fail("The date closed can't be saved right now, so nothing was changed. Please let your Lighthouse administrator know.",
+        { closed_on: "Can't be saved yet" });
+    }
+    ({ data, error } = await supabase.rpc("update_appointment_status", args));
+  }
   if (error) return fail(/after today/i.test(error.message ?? "") ? "The date closed can't be after today" : error,
     /after today/i.test(error.message ?? "") ? { closed_on: "Not after today" } : undefined);
   // Its emails (to the administrators and the manager who set it) go out at once, after the answer.
