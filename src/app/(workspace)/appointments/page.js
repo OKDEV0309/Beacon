@@ -11,7 +11,7 @@ import UpdateMessage from "@/features/appointments/components/update-message";
 import { getSalesReps } from "@/features/users/queries";
 import ClientAppointments from "@/features/appointments/components/client-appointments";
 import { getCarrierNames } from "@/features/insurance/queries";
-import { UPDATE_STATUSES } from "@/lib/appointment-updates";
+import { UPDATE_STATUSES, statusColor, statusLabel } from "@/lib/appointment-updates";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
 import { addDays, daysBetween, formatRange, fromIso, isIsoDate } from "@/lib/dates";
 import Link from "@/components/shared/intent-link";
@@ -59,11 +59,15 @@ function Appt({ a, href, staff = null }) {
       <div className="hidden min-w-0 truncate text-sm lg:block" title={a.client} data-col="client">{a.client}</div>
       <div className="hidden min-w-0 truncate text-sm text-muted-foreground lg:block" title={a.project} data-col="project">{a.project}</div>
       <div className="hidden min-w-0 truncate text-sm lg:block" title={a.agent} data-col="agent">{a.agent}</div>
-      <div className="flex justify-end lg:justify-center" data-col="status">
+      <div className="flex flex-col items-end gap-0.5 lg:items-center" data-col="status">
         <span className="inline-flex justify-center rounded-full border px-2.5 py-0.5 text-center text-[0.62rem] font-bold uppercase tracking-[0.12em]"
           style={{ borderColor: `color-mix(in srgb, ${tone} 45%, transparent)`, background: `color-mix(in srgb, ${tone} 8%, transparent)`, color: tone }}>
           {a.status}
         </span>
+        {/* The client's update (Sean, Dec 2026), once there is one to see. */}
+        {a.update && a.update !== "pending_appointment" ? (
+          <span className="truncate text-[0.62rem] font-semibold" style={{ color: statusColor(a.update) }} data-appt-update={a.update}>{statusLabel(a.update)}</span>
+        ) : null}
       </div>
       <div className="hidden min-w-0 truncate text-right text-sm text-muted-foreground lg:block" title={a.manager} data-col="manager">{a.manager}</div>
     </Link>
@@ -89,10 +93,19 @@ export default async function AppointmentsPage({ searchParams }) {
   const pick = ([today, me, filters]) => {
     // A client's list (Sean, Oct 2026): two months either side of today, to update the ones gone by.
     const client = me?.role === "client";
+    // A business's name (Sean, Dec 2026: "type in a name of the business to pull it up… instead of running a date
+    // range"): on every day, unless days are chosen too. "All" (?dates=all): every day.
+    const q = typeof sp?.q === "string" ? sp.q.trim().slice(0, 80) : "";
+    const dated = isIsoDate(sp?.from) || isIsoDate(sp?.to);
+    if (sp?.dates === "all" || (q && !dated)) return { from: null, to: null, q, chosen: chosenOf(me, filters) };
     let from = isIsoDate(sp?.from) ? sp.from : client ? addDays(today, -60) : today;
     let to = isIsoDate(sp?.to) ? sp.to : client ? addDays(today, 60) : addDays(from, 6);
     if (to < from) [from, to] = [to, from];
-    if (daysBetween(from, to) > 366) to = addDays(from, 366);
+    // Up to ten years (Sean, Dec 2026: a range of more than a year was refused).
+    if (daysBetween(from, to) > 3660) to = addDays(from, 3660);
+    return { from, to, q, chosen: chosenOf(me, filters) };
+  };
+  const chosenOf = (me, filters) => {
     // A manager's list starts as their own (Oct 2026); "all" is everyone's.
     const manager = me?.role === "client" ? "" : sp?.manager === "all" ? "" : id(sp?.manager) || (me?.role === "manager" && sp?.manager === undefined ? String(me.id) : "");
     const chosen = {
@@ -100,23 +113,23 @@ export default async function AppointmentsPage({ searchParams }) {
       // The client's Sales Rep (Oct 2026).
       rep: me?.role !== "client" ? id(sp?.rep) : "",
       status: filters.statuses.some((o) => o.value === sp?.status) ? sp.status : "",
-      // A client's: how the appointments went (their Update Status).
-      update: me?.role === "client" && UPDATE_STATUSES.some(([k]) => k === sp?.update_status) ? sp.update_status : "",
+      // How the appointments went (the client's Update Status): the client's and, since Dec 2026, the staff's too.
+      update: UPDATE_STATUSES.some(([k]) => k === sp?.update_status) ? sp.update_status : "",
     };
-    return { from, to, chosen };
+    return chosen;
   };
   const todayP = getBusinessToday();
   const meP = getCurrentUser();
   const filtersP = getAppointmentFilters();
   const listP = Promise.all([todayP, meP, filtersP]).then((got) => {
-    const { from, to, chosen } = pick(got);
+    const { from, to, q, chosen } = pick(got);
     // A client's list is their own (client_appointments(): with the manager, and each one's update).
     if (got[1]?.role === "client") {
-      return getClientAppointments({ from, to, projectId: chosen.project || null, status: chosen.update || null })
+      return getClientAppointments({ from, to, projectId: chosen.project || null, status: chosen.update || null, q: q || null })
         .then((clientRows) => ({ rows: [], capped: false, clientRows }));
     }
     return listAppointments({ from, to, clientId: chosen.client || null, projectId: chosen.project || null, userId: chosen.manager || null,
-      status: chosen.status || null, repId: chosen.rep || null });
+      status: chosen.status || null, repId: chosen.rep || null, update: chosen.update || null, q: q || null });
   });
   // The tiles follow the list's client, project, manager and Sales Rep (Oct 2026); not its days or status.
   const weekP = Promise.all([todayP, meP, filtersP]).then(async (got) => {
@@ -130,8 +143,10 @@ export default async function AppointmentsPage({ searchParams }) {
   const repsP = meP.then((me) => (me?.role === "client" ? [] : getSalesReps()));
   const [{ rows, groups }, options, today, me, filters, list, [carriers, tz], reps] = await Promise.all([weekP, getLookups(), todayP, meP, filtersP, listP, extrasP, repsP]);
   const staff = me?.role !== "client";
-  const { from, to, chosen } = pick([today, me, filters]);
-  const custom = isIsoDate(sp?.from) || isIsoDate(sp?.to);
+  const { from, to, q, chosen } = pick([today, me, filters]);
+  const allDays = !from;
+  const custom = isIsoDate(sp?.from) || isIsoDate(sp?.to) || allDays;
+  const searchKept = Object.entries(sp ?? {}).filter(([k, v]) => k !== "q" && typeof v === "string");
   const days = [];
   for (const a of list.rows) {
     const last = days[days.length - 1];
@@ -139,7 +154,7 @@ export default async function AppointmentsPage({ searchParams }) {
     else days.push([a.date, [a]]);
   }
   const projectOptions = chosen.client ? filters.projects.filter((p) => String(p.clientId) === chosen.client) : filters.projects;
-  const kept = Object.entries(sp ?? {}).filter(([k, v]) => !["from", "to"].includes(k) && typeof v === "string");
+  const kept = Object.entries(sp ?? {}).filter(([k, v]) => !["from", "to", "dates"].includes(k) && typeof v === "string");
 
   const todayCount = rows.filter((a) => a.date === today).length;
   const confirmed = rows.filter((a) => a.status === "Confirmed").length;
@@ -202,7 +217,18 @@ export default async function AppointmentsPage({ searchParams }) {
             <form action="/appointments" className="inline-flex items-center gap-2">
               {kept.map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
               <span className="text-[0.62rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">Appt date</span>
-              <DateRangePicker key={`${from}:${to}`} defaultFrom={from} defaultTo={to} active={custom} />
+              <DateRangePicker key={`${from}:${to}`} defaultFrom={from ?? undefined} defaultTo={to ?? undefined} maxDays={3660} active={Boolean(from) && custom} />
+              <Link href={`/appointments?${new URLSearchParams([...kept, ["dates", "all"]]).toString()}`} data-appt-all-dates
+                aria-current={allDays ? "true" : undefined}
+                className={allDays ? "rounded-md bg-primary/15 px-2 py-1 text-xs font-semibold text-primary" : "rounded-md px-2 py-1 text-xs font-semibold text-muted-foreground hover:text-foreground"}>
+                All
+              </Link>
+            </form>
+            {/* A business by its name (Sean, Dec 2026), on every day unless days are chosen. */}
+            <form action="/appointments" className="inline-flex" role="search">
+              {searchKept.map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+              <input type="search" name="q" defaultValue={q} aria-label="Search business name" placeholder="Search business name"
+                className="h-8 w-48 rounded-md border border-[var(--panel-border)] bg-background/40 px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" data-appt-search />
             </form>
             {staff ? <ParamSelect name="client" label="Client" placeholder="All clients" value={chosen.client} options={filters.clients} clears={["project"]} /> : null}
             <ParamSelect name="project" label="Project" placeholder="All projects" value={chosen.project} options={projectOptions} clears={[]} />
@@ -211,15 +237,14 @@ export default async function AppointmentsPage({ searchParams }) {
             {staff ? <ParamSelect name="manager" label="Manager" placeholder={me?.role === "manager" ? null : "Everyone"}
               value={me?.role === "manager" && !chosen.manager ? "all" : chosen.manager}
               options={me?.role === "manager" ? [{ value: "all", label: "Everyone" }, ...filters.managers] : filters.managers} clears={[]} /> : null}
-            {staff ? <ParamSelect name="status" label="Status" placeholder="Any status" value={chosen.status} options={filters.statuses} clears={[]} /> : (
-              <ParamSelect name="update_status" label="Update status" placeholder="Any update" value={chosen.update}
-                options={UPDATE_STATUSES.map(([value, label]) => ({ value, label }))} clears={["update"]} />
-            )}
-            {custom || Object.entries(chosen).some(([k, v]) => v && !(k === "manager" && me?.role === "manager" && v === String(me.id) && sp?.manager === undefined)) ? (
+            {staff ? <ParamSelect name="status" label="Status" placeholder="Any status" value={chosen.status} options={filters.statuses} clears={[]} /> : null}
+            <ParamSelect name="update_status" label="Update status" placeholder="Any update" value={chosen.update}
+              options={UPDATE_STATUSES.map(([value, label]) => ({ value, label }))} clears={["update"]} />
+            {custom || q || Object.entries(chosen).some(([k, v]) => v && !(k === "manager" && me?.role === "manager" && v === String(me.id) && sp?.manager === undefined)) ? (
               <Link href="/appointments" className="text-xs font-semibold uppercase tracking-[0.1em] text-primary hover:underline" data-clear-filters>Clear</Link>
             ) : null}
             <span className="ml-auto text-xs tabular-nums text-muted-foreground" data-appointment-count>
-              {(list.clientRows ?? list.rows).length.toLocaleString()} appointment{(list.clientRows ?? list.rows).length === 1 ? "" : "s"} · {formatRange(from, to)}
+              {(list.clientRows ?? list.rows).length.toLocaleString()} appointment{(list.clientRows ?? list.rows).length === 1 ? "" : "s"} · {allDays ? "all dates" : formatRange(from, to)}
             </span>
           </div>
           {list.capped ? <p className="border-b border-[var(--panel-border)] px-5 py-2 text-xs text-muted-foreground">Showing the first 2,000: narrow the days or filters to see the rest.</p> : null}
@@ -239,7 +264,7 @@ export default async function AppointmentsPage({ searchParams }) {
           </div>
           {list.clientRows ? null : list.rows.length ? null : (
             <p className="p-8 text-center text-sm text-muted-foreground">
-              {custom || Object.values(chosen).some(Boolean) ? "No appointments match these filters." : "No appointments scheduled in the next 7 days."}
+              {custom || q || Object.values(chosen).some(Boolean) ? "No appointments match these filters." : "No appointments scheduled in the next 7 days."}
             </p>
           )}
           {days.map(([date, dayRows]) => (

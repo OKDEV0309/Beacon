@@ -126,14 +126,16 @@ export default async function ProjectDetail({ params, searchParams }) {
   // client… a section for a project"): an appointment project's, as its client's people see them, for administrators.
   // Appointment Updates' days (Sean, Dec 2026: "pull up this list by date range to go further back… and/or 'all'"):
   // 60 days either side of today to begin with; a range (?af=&at=), or all of them (?aa=all).
-  const apptAll = sp?.aa === "all";
-  const apptRange = !apptAll && isIsoDate(sp?.af) && isIsoDate(sp?.at) && sp.af <= sp.at ? { from: sp.af, to: sp.at } : null;
+  // A business by its name (?aq=, Sean, Dec 2026): on every day, unless a range is picked.
+  const apptQ = typeof sp?.aq === "string" ? sp.aq.trim().slice(0, 80) : "";
+  const apptRange = sp?.aa !== "all" && isIsoDate(sp?.af) && isIsoDate(sp?.at) && sp.af <= sp.at ? { from: sp.af, to: sp.at } : null;
+  const apptAll = sp?.aa === "all" || (Boolean(apptQ) && !apptRange);
   const apptSpan = apptAll ? { from: "2000-01-01", to: "2100-01-01" } : apptRange ?? { from: addDays(today, -60), to: addDays(today, 60) };
   // And by Update Status (Sean, Dec 2026: "if we're looking for just the Sold Accounts or Invalids"): ?au=.
   const apptStatus = UPDATE_STATUSES.some(([k]) => k === sp?.au) ? sp.au : null;
   const apptSpanLabel = apptAll ? "all of them" : apptRange ? formatRange(apptRange.from, apptRange.to) : "60 days either side of today";
   const [apptUpdates, timeZone] = role(me).admin && p.type !== "DBDV"
-    ? await Promise.all([getClientAppointments({ ...apptSpan, projectId: pid, status: apptStatus }).catch(() => null), getBusinessTimeZone()])
+    ? await Promise.all([getClientAppointments({ ...apptSpan, projectId: pid, status: apptStatus, q: apptQ || null }).catch(() => null), getBusinessTimeZone()])
     : [null, null];
   // A client's people (Sean, Oct 2026): their own project (Row Level Security), without its description (our billing
   // notes), pay, Edit, its reps or the Assigned filter.
@@ -307,8 +309,13 @@ export default async function ProjectDetail({ params, searchParams }) {
           <Card id="appointment-updates" data-project-appt-updates>
             <SectionHeader label="Appointment Updates" icon={ClipboardCheck}
               action={<span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground" data-appt-updates-span>{apptUpdates.length} · {apptSpanLabel}</span>} />
-            <ApptUpdatesSpan base={`/projects/${p.id}`} params={otherParams(sp, "af", "at", "aa")} range={apptRange} all={apptAll}>
-              <ParamSelect name="au" label="Update status" placeholder="Any update" value={apptStatus ?? ""} clears={[]} className="ml-auto"
+            <ApptUpdatesSpan base={`/projects/${p.id}`} params={otherParams(sp, "af", "at", "aa", "aq")} range={apptRange} all={apptAll}>
+              <form method="get" action={`/projects/${p.id}#appointment-updates`} className="ml-auto inline-flex" role="search">
+                {Object.entries(otherParams(sp, "aq")).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+                <input type="search" name="aq" defaultValue={apptQ} aria-label="Search business name" placeholder="Search business name"
+                  className="h-8 w-48 rounded-md border border-[var(--panel-border)] bg-background/40 px-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50" data-appt-updates-search />
+              </form>
+              <ParamSelect name="au" label="Update status" placeholder="Any update" value={apptStatus ?? ""} clears={[]}
                 options={UPDATE_STATUSES.map(([value, label]) => ({ value, label }))} />
             </ApptUpdatesSpan>
             <p className="border-b border-[var(--panel-border)] px-5 py-2 text-xs text-muted-foreground">
@@ -318,7 +325,7 @@ export default async function ProjectDetail({ params, searchParams }) {
               <div className="[--table-max:36rem]">
                 <ClientAppointments rows={apptUpdates} carriers={carriers} today={today} timeZone={timeZone} back={`/projects/${p.id}#appointment-updates`} />
               </div>
-            ) : <p className="p-8 text-center text-sm text-muted-foreground">No {apptStatus ? `${UPDATE_STATUSES.find(([k]) => k === apptStatus)[1]} ` : ""}appointments {apptAll ? "on this project yet" : apptRange ? `from ${apptSpanLabel}` : "in the 60 days either side of today"}.</p>}
+            ) : <p className="p-8 text-center text-sm text-muted-foreground">No {apptStatus ? `${UPDATE_STATUSES.find(([k]) => k === apptStatus)[1]} ` : ""}appointments {apptQ ? `matching “${apptQ}”` : apptAll ? "on this project yet" : apptRange ? `from ${apptSpanLabel}` : "in the 60 days either side of today"}.</p>}
           </Card>
         ) : null}
 

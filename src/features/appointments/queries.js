@@ -15,6 +15,7 @@ const APPT_SELECT = `
   id, appt_date, appt_time, duration_min, rep_name, confirmed_at,
   status:appointment_statuses(id, name),
   user:users!appointments_user_id_fkey(id, first_name, last_name),
+  follower:users!appointments_follow_up_user_id_fkey(id, first_name, last_name),
   lead:leads(
     id, company_name, contact_name, contact_title, phone, email, city, state, client_note,
     result:call_results(name),
@@ -39,8 +40,11 @@ function toApptView(a, today = null) {
   // Every calendar (Oct 2026: the client's admins and managers): one still to be confirmed reads Awaiting confirmation,
   // in the dashboard's yellow, rather than Scheduled, so it stands out on a day or week.
   const waiting = isAwaiting(a, today);
-  const user = one(a.user);
-  const rep = a.rep_name || shortName(user);
+  // Whose it is (Sean, Dec 2026: "Can we make all of these… the initials for the manager?"): the manager who follows it
+  // up (handed over), else who set it; the old system's rep (often the client's own agent) only when the staff can't be
+  // read (a client's calendar).
+  const owner = one(a.follower) ?? one(a.user);
+  const rep = owner ? shortName(owner) : a.rep_name || "Unassigned";
   const { time, ampm } = splitTime(a.appt_time);
 
   return {
@@ -53,6 +57,7 @@ function toApptView(a, today = null) {
       .filter(Boolean)
       .join(" · "),
     rep,
+    agent: a.rep_name || null,
     repI: initialsOf(rep),
     repC: colorFor(rep),
     bar: waiting ? "bg-[var(--event-waiting)]" : BAR[kind] ?? BAR.Appointment,
@@ -178,7 +183,7 @@ export async function clientProjectIds({ clientId = null, repId = null } = {}) {
  * are otherwise left out). In date and time order, at most 2,000. Each:
  * when, the company and contact, client, project, agent, status, who set it.
  */
-export async function listAppointments({ from, to, clientId = null, projectId = null, userId = null, status = null, repId = null }) {
+export async function listAppointments({ from, to, clientId = null, projectId = null, userId = null, status = null, repId = null, update = null, q = null }) {
   const [supabase, today] = await Promise.all([createClient(), getBusinessToday()]);
   const projectIds = await clientProjectIds({ clientId, repId });
   if (projectIds && !projectIds.length) return { rows: [], capped: false };
@@ -194,16 +199,26 @@ export async function listAppointments({ from, to, clientId = null, projectId = 
     statusId = data.id;
   }
   const MAX = 2000;
+  const search = q ? String(q).replace(/[%_*(),\\]/g, " ").trim().slice(0, 80) : "";
   const rows = await readAll((first, last) => {
     let q = supabase.from("appointments")
-      .select(`id, appt_date, appt_time, duration_min, rep_name, invalid_at, confirmed_at,
+      .select(`id, appt_date, appt_time, duration_min, rep_name, invalid_at, confirmed_at, client_result,
         status:appointment_statuses(name),
         setter:users!appointments_user_id_fkey(id, first_name, last_name), follow_up_user_id,
         project:projects!appointments_project_id_fkey(id, name, contact_name, company:companies(id, name)),
         lead:leads!inner(id, company_name, contact_name, city, state)`)
       // Only with a lead still there to open (one deleted leaves nothing to show).
-      .gte("appt_date", from).lte("appt_date", to)
-      .order("appt_date").order("id").range(first, last);
+      // Every day (Sean, Dec 2026: "add 'all'"): the latest first.
+      .order("appt_date", { ascending: Boolean(from) }).order("id").range(first, last);
+    if (from) q = q.gte("appt_date", from);
+    if (to) q = q.lte("appt_date", to);
+    // A business found by its name (Sean, Dec 2026).
+    if (search) q = q.ilike("lead.company_name", `%${search}%`);
+    // How the client said it went (their Update Status, Sean, Dec 2026): as appointment_update_status() gives it, but
+    // for today's, which go by the day (still to come: Pending Appointment; gone by: No Status).
+    if (update === "pending_appointment") q = q.or("client_result.is.null,client_result.eq.pending_appointment").gte("appt_date", today);
+    else if (update === "no_status") q = q.or("client_result.is.null,client_result.eq.pending_appointment").lt("appt_date", today);
+    else if (update) q = q.eq("client_result", update);
     if (status === "Invalid") q = q.not("invalid_at", "is", null);
     else {
       q = q.is("invalid_at", null);
@@ -228,8 +243,9 @@ export async function listAppointments({ from, to, clientId = null, projectId = 
       manager: setter ? [setter.first_name, setter.last_name].filter(Boolean).join(" ") || "—" : "—",
       // Who follows it up now (handed over from a manager who left; Oct 2026), else who set it: where a message about it goes.
       managerId: a.follow_up_user_id ?? setter?.id ?? null,
+      update: a.client_result && a.client_result !== "pending_appointment" ? a.client_result : a.appt_date < today ? "no_status" : "pending_appointment",
     };
-  }).sort((a, b) => a.date.localeCompare(b.date) || timeRank(a.appt_time) - timeRank(b.appt_time));
+  }).sort((a, b) => (from ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)) || timeRank(a.appt_time) - timeRank(b.appt_time));
   return { rows: shaped, capped: rows.length >= MAX };
 }
 
@@ -289,11 +305,17 @@ async function withSoldOn(supabase, rows) {
  * (a client cannot read the staff) and each one's update. `status`: only
  * those showing it.
  */
-export async function getClientAppointments({ from, to, projectId = null, status = null, companyId = null }) {
+export async function getClientAppointments({ from, to, projectId = null, status = null, companyId = null, q = null }) {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("client_appointments", {
-    p_from: from, p_to: to, p_project_id: projectId ? Number(projectId) : null, p_status: status || null, p_company_id: companyId ? Number(companyId) : null,
-  });
+  const args = {
+    p_from: from ?? "1900-01-01", p_to: to ?? "2999-12-31", p_project_id: projectId ? Number(projectId) : null, p_status: status || null, p_company_id: companyId ? Number(companyId) : null,
+  };
+  // A business found by name (Sean, Dec 2026); before its migration (20270519), matched here on what came back.
+  let { data, error } = await supabase.rpc("client_appointments", q ? { ...args, p_q: q } : args);
+  if (q && error?.code === "PGRST202") {
+    ({ data, error } = await supabase.rpc("client_appointments", args));
+    if (!error) data = (data ?? []).filter((r) => String(r.company ?? "").toLowerCase().includes(q.toLowerCase()));
+  }
   if (error) throw error;
   return withSoldOn(supabase, (data ?? []).map(shapeClientAppointment));
 }

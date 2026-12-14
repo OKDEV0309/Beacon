@@ -129,6 +129,19 @@ try {
   await until(() => admin.ev(`[...document.querySelectorAll('[data-message="mine"]')].some((m) => m.innerText.includes('Can you check the time'))`), { timeout: 10000 });
   check("…and none on your own message", !(await admin.ev(`[...document.querySelectorAll('[data-message="mine"]')].find((m) => m.innerText.includes('Can you check the time'))?.querySelector('[data-message-link]') ? true : false`)));
 
+  section("Search, every day and Update Status (Sean, Dec 2026)");
+  const found = await open(`?q=${encodeURIComponent(`${TAG} Desert`)}`, (r) => has(r, "Desert Glass"));
+  check("a business by its name, 20 days out: found on any day", has(found, "Desert Glass") && !has(found, "Arizona Cleanpros"), JSON.stringify(found));
+  check("…the count says all dates", /all dates/i.test(await admin.ev("document.querySelector('[data-appointment-count]')?.innerText ?? ''")));
+  const every = await open("?dates=all", (r) => has(r, "Desert Glass"));
+  check("All: every day, past the next 7", has(every, "Desert Glass") && has(every, "Arizona Cleanpros"), JSON.stringify(every));
+  sql(`update public.appointments set client_result = 'sold' where id = ${B.id}`);
+  const sold = await open("?dates=all&update_status=sold", (r) => has(r, "Bell Stone Granite"));
+  check("the staff's Update Status filter: only the sold one, its update shown", has(sold, "Bell Stone Granite") && !has(sold, "Arizona Cleanpros")
+    && Boolean(await admin.ev(`!!document.querySelector('[data-appt-row="${B.id}"] [data-appt-update="sold"]')`)), JSON.stringify(sold));
+  const wide = await open(`?from=${inDays(-500)}&to=${inDays(30)}`, (r) => has(r, "Desert Glass"));
+  check("a range longer than a year is taken", has(wide, "Desert Glass"), JSON.stringify(wide));
+
   section("A client");
   const client = await (await browser.newContext({ as: "client@beacon.test" })).newPage({ width: 1600, height: 1100 });
   await client.go("/appointments", 4000);
@@ -136,6 +149,11 @@ try {
   const theirs = await until(async () => { const r = await client.ev(`[...document.querySelectorAll('[data-client-appt]')].map((r) => r.innerText).filter((t) => t.includes(${JSON.stringify(TAG)}))`); return r.length ? r : null; });
   check("sees their own appointments, not another client's", (theirs ?? []).some((t) => t.includes("Arizona Cleanpros")) && !(theirs ?? []).some((t) => t.includes("Cactus Roofing")), JSON.stringify(theirs));
   check("…each company opening its lead sheet", (await client.ev(`document.querySelector('[data-client-appt="${A.id}"] [data-appt-lead]')?.getAttribute('href')`))?.startsWith(`/leads/${A.lead}`));
+  await client.go(`/appointments?q=${encodeURIComponent(`${TAG} Desert`)}`, 4000);
+  const search = await until(async () => { const r = await client.ev(`[...document.querySelectorAll('[data-client-appt]')].map((r) => r.innerText).filter((t) => t.includes(${JSON.stringify(TAG)}))`); return r.length ? r : null; });
+  check("a client searches by name too, on any day", (search ?? []).length === 1 && search[0].includes("Desert Glass"), JSON.stringify(search));
+  await client.go("/appointments", 4000);
+  await until(() => client.ev("!!document.querySelector('[data-appointment-filters]')"));
   check("…with no client or manager filter", await client.ev(`!/All clients|Everyone/.test(document.querySelector('[data-appointment-filters]').innerText)`));
 } finally {
   browser.close();

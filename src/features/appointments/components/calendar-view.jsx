@@ -84,7 +84,8 @@ function appointmentTips(rows) {
       { key: "status", label: "Status", value: a.status },
       a.contact ? { key: "contact", label: "Contact", value: [a.contact, a.contactTitle].filter(Boolean).join(", ") } : null,
       a.phone ? { key: "phone", label: "Phone", value: a.phone } : null,
-      a.rep ? { key: "rep", label: "Rep", value: a.rep } : null,
+      a.rep ? { key: "rep", label: "Manager", value: a.rep } : null,
+      a.agent && a.agent !== a.rep ? { key: "agent", label: "Agent", value: a.agent } : null,
       a.client ? { key: "client", label: "Client", value: a.client } : null,
     ].filter(Boolean),
     foot: "Click for details",
@@ -248,7 +249,8 @@ function AppointmentDialog({ a, onClose }) {
             <Detail icon={Phone} label="Phone" href={tel} leadId={a.leadId}>{a.phone}</Detail>
             <Detail icon={Mail} label="Email" href={a.email ? `mailto:${a.email}` : null}>{a.email}</Detail>
             <Detail icon={MapPin} label="Location">{a.location}</Detail>
-            <Detail icon={Clock} label="Rep">{a.rep}</Detail>
+            <Detail icon={Clock} label="Manager">{a.rep}</Detail>
+            {a.agent && a.agent !== a.rep ? <Detail icon={User} label="Agent">{a.agent}</Detail> : null}
             <Detail icon={FolderKanban} label="Campaign" wide>
               {[a.client, a.project].filter(Boolean).join(" · ") || null}
             </Detail>

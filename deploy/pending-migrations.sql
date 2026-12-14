@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 90 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 91 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -7780,5 +7780,69 @@ language sql stable set search_path = public as $$
   )
 $$;
 grant execute on function public.report_stats(date, date, bigint) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270519100000_appointments_search.sql
+-- ==============================================================================================================
+
+-- Appointments found by the business's name (Sean, Dec 2026: "a search option for the business name… type in a name
+-- of the business to pull it up to update the status instead of running a date range"): client_appointments() as
+-- before, with p_q, a part of the company's name, matched on any day the call allows. The old six-argument function is
+-- dropped first, so a call by name has one function to go to. Safe to run again.
+
+drop function if exists public.client_appointments(date, date, bigint, text, bigint, bigint);
+
+create or replace function public.client_appointments(p_from date, p_to date, p_project_id bigint DEFAULT NULL::bigint, p_status text DEFAULT NULL::text, p_company_id bigint DEFAULT NULL::bigint, p_lead_id bigint DEFAULT NULL::bigint, p_q text DEFAULT NULL::text)
+ RETURNS TABLE(id bigint, lead_id bigint, company text, city text, state text, project_id bigint, project text, agent text, developed_at timestamp with time zone, appt_date date, appt_time text, status text, xdate date, manager text, manager_id bigint, update_status text, update_label text, update_at timestamp with time zone, update_by text, potential_premium numeric, total_premium numeric, sold_lines jsonb, due_on date, last_note text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  with mine as (
+    select p.id from public.projects p
+     where p.deleted_at is null
+       and (case when (select public.is_staff()) then (p_company_id is null or p.company_id = p_company_id)
+                 else p.id in (select public.client_project_ids()) end)
+       and (p_project_id is null or p.id = p_project_id)
+  ), rows as (
+    select ap.*, public.appointment_update_status(ap.client_result, ap.appt_date, ap.appt_time) as shown
+      from public.appointments ap
+     where (select public.app_user_id()) is not null
+       and ap.deleted_at is null
+       and coalesce(ap.project_id, ap.set_project_id) in (select id from mine)
+       and ((select public.is_staff()) or coalesce(ap.qa_status, 'passed') = 'passed')
+       and (ap.lead_id = p_lead_id or (p_lead_id is null and ap.appt_date between p_from and p_to))
+  )
+  select r.id, l.id, l.company_name, l.city, l.state, pr.id, pr.name,
+         coalesce(nullif(btrim(r.rep_name), ''), nullif(btrim(pr.contact_name), '')),
+         coalesce((select min(e.created_at) from public.pay_events e where e.appointment_id = r.id and e.kind = 'appointment' and not e.is_chargeback),
+                  r.appt_create_date, r.created_at),
+         r.appt_date, r.appt_time,
+         case when r.invalid_at is not null then 'Appointment-Invalid'
+              when r.confirmed_at is not null then 'Appointment-Confirmed' else 'Appointment' end,
+         (select min(coalesce(i.ultimate_xdate, least(i.pkg_xdate, i.wc_xdate, i.auto_xdate, i.health_xdate, i.dental_xdate,
+                                                      i.vision_xdate, i.prof_liab_xdate, i.do_xdate, i.eo_xdate)))
+            from public.insurance_details i where i.lead_id = l.id),
+         nullif(btrim(concat_ws(' ', u.first_name, u.last_name)), ''), u.id,
+         r.shown, public.appointment_update_label(r.shown), r.client_result_at,
+         nullif(btrim(concat_ws(' ', b.first_name, b.last_name)), ''),
+         r.quoted_premium, r.written_premium, r.sold_lines, public.update_due_on(r.appt_date),
+         (select x.note from public.appointment_updates x where x.appointment_id = r.id and x.note is not null order by x.created_at desc, x.id desc limit 1)
+    from rows r
+    join public.leads l on l.id = r.lead_id and l.deleted_at is null
+    join public.projects pr on pr.id = coalesce(r.project_id, r.set_project_id)
+    left join public.users u on u.id = r.user_id
+    left join public.users b on b.id = r.client_result_by
+   where (p_status is null or r.shown = p_status)
+     -- A business found by its name (Sean, Dec 2026), on any day.
+     and (nullif(btrim(p_q), '') is null or l.company_name ilike '%' || btrim(p_q) || '%')
+   order by r.appt_date desc, public.appointment_starts_at(r.appt_date, r.appt_time) desc, r.id desc
+   limit 2000;
+$function$
+;
+revoke all on function public.client_appointments(date, date, bigint, text, bigint, bigint, text) from public, anon;
+grant execute on function public.client_appointments(date, date, bigint, text, bigint, bigint, text) to authenticated;
 
 notify pgrst, 'reload schema';
