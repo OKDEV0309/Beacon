@@ -534,7 +534,7 @@ html[data-wallpaper][data-style="modern"] .back-link { background-color: var(--c
   background: color-mix(in srgb, var(--primary) 55%, transparent);
   animation: lighthouse-pulse 2.4s ease-out infinite; will-change: transform, opacity;
 }
-/* Still while someone scrolls, types or clicks (motion-gate.js): the screen kept for what they're doing. */
+/* Still while someone scrolls or types (motion-gate.js): the screen kept for what they're doing. */
 html[data-busy] .animate-lighthouse-pulse::after,
 html[data-busy] .topbar-edge-glow { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {

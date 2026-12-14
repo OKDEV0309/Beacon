@@ -23,7 +23,7 @@ function useWallpaper() {
 export default function Backdrop() {
   const path = usePathname();
   const wallpaper = useWallpaper();
-  // Motion gives way while someone scrolls, types or clicks (motion-gate.js): the canvases, and the CSS animations.
+  // Motion gives way while someone scrolls or types (motion-gate.js): the canvases, and the CSS animations.
   useEffect(() => watchActivity(), []);
 
   // The login screen renders its own richer background.
