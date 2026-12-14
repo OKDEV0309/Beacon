@@ -648,6 +648,8 @@ export const schemas = {
     contact_title: [max(60)],
     email: [email, max(120)],
     phone: [phone],
+    // Its mobile (Sean, Dec 2026), for a text to every client.
+    mobile: [phone],
     address: [max(120)],
     city: [max(60)],
     state: [stateCode],

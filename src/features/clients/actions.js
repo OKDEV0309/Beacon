@@ -67,6 +67,8 @@ export async function saveCompany(prevState, formData) {
     contact_title: s(formData, "contact_title"),
     email: s(formData, "email"),
     phone: s(formData, "phone"),
+    // Its mobile (Sean, Dec 2026); not sent before the database has it (20270520100000).
+    ...(formData.has("mobile") ? { mobile: s(formData, "mobile") } : {}),
     address: s(formData, "address"),
     city: s(formData, "city"),
     state: s(formData, "state"),

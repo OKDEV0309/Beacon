@@ -20,6 +20,9 @@ import { getCampaignTypes } from "@/features/campaign-types/queries";
 import { getSalesReps } from "@/features/users/queries";
 import TrendTile from "@/features/clients/components/trend-tile";
 import BreakdownTile from "@/features/clients/components/breakdown-tile";
+import ClientNoticeDialog from "@/features/clients/components/client-notice-dialog";
+import CsvButton from "@/components/shared/csv-button";
+import { csvText } from "@/lib/csv";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +56,7 @@ export default async function ClientsPage({ searchParams }) {
   const rep = asked === "all" ? "" : asked || (mine?.salesRep ?? "");
   // The call features' boxes on New client (Dec 2026): once the database has them (any client's row shows it).
   const callFeatures = all.some((c) => c.raw && "call_summaries" in c.raw);
+  const hasMobile = all.some((c) => c.raw && "mobile" in c.raw);
   const clients = rep ? all.filter((c) => (c.salesRep ?? "Not set") === rep) : all;
   const overview = await getClientsOverview(ranges, rep ? clients.map((c) => c.id) : undefined);
   const whose = rep ? (rep === "Not set" ? "clients with no Sales Rep" : `${rep}'s clients`) : "active clients";
@@ -61,6 +65,18 @@ export default async function ClientsPage({ searchParams }) {
   const paused = clients.filter((c) => c.status === "Paused").length;
   const completed = clients.filter((c) => c.status === "Completed").length;
   const params = Object.fromEntries(["lr", "ar", "rep"].filter((k) => typeof sp?.[k] === "string").map((k) => [k, sp[k]]));
+  // The master list of clients to export (Sean, Dec 2026): every client, active or not, A to Z.
+  const blank = (v) => (v == null || v === "—" ? "" : v);
+  const csv = csvText([
+    ["Client", "Status", "Contact", "Title", "Phone", "Mobile", "Email", "Address", "City", "State", "ZIP", "Time zone", "Agency group", "Sales Rep", "Account manager", "Client since", "Website"],
+    ...[...all].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" })).map((c) => [
+      c.name, c.status, blank(c.contact), blank(c.raw?.contact_title), blank(c.phone), blank(c.mobile), blank(c.email),
+      blank(c.raw?.address), blank(c.raw?.city), blank(c.state), blank(c.raw?.zip), blank(c.zone), blank(c.group),
+      blank(c.salesRep), c.manager === "Unassigned" ? "" : c.manager, blank(c.raw?.subscription_start), blank(c.website),
+    ]),
+  ]);
+  // Notify clients (an administrator's): who each status reaches.
+  const reachable = all.map((c) => ({ status: c.raw?.status ?? "paused", email: Boolean(blank(c.email)), mobile: Boolean(c.mobile) }));
 
   return (
     <>
@@ -97,7 +113,13 @@ export default async function ClientsPage({ searchParams }) {
         </div>
 
         <Card>
-          <SectionHeader wrap label="Client Accounts" icon={Building2} action={<ClientForm groups={groups} zones={zones} reps={reps} campaignTypes={campaignTypes} callFeatures={callFeatures} canSelect={me?.role === "admin"} today={today} />} />
+          <SectionHeader wrap label="Client Accounts" icon={Building2} action={(
+            <span className="flex flex-wrap items-center gap-2">
+              <CsvButton csv={csv} fileName={`clients_${today}.csv`} disabled={!all.length} data-clients-csv />
+              {me?.role === "admin" ? <ClientNoticeDialog clients={reachable} /> : null}
+              <ClientForm groups={groups} zones={zones} reps={reps} campaignTypes={campaignTypes} callFeatures={callFeatures} hasMobile={hasMobile} canSelect={me?.role === "admin"} today={today} />
+            </span>
+          )} />
           <FilterTable
             columns={["Client", "Contact", "State", "Time zone", "Client since", "Signature Select", "Sales Rep", "Status"]}
             filters={[
@@ -118,7 +140,7 @@ export default async function ClientsPage({ searchParams }) {
             allValues={{ rep: "all" }}
             rows={[...all].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" })).map((c) => ({
               id: c.id,
-              search: [c.name, c.contact, c.city, c.state, c.zone, c.group, c.manager, c.salesRep, c.email, c.phone].filter((v) => v && v !== "—").join(" "),
+              search: [c.name, c.contact, c.city, c.state, c.zone, c.group, c.manager, c.salesRep, c.email, c.phone, c.mobile].filter((v) => v && v !== "—").join(" "),
               facets: { status: c.status, state: c.state ?? "", zone: c.zone ?? "", group: c.group ?? "", manager: c.manager, rep: c.salesRep ?? "Not set" },
               node: (
                 <LinkRow href={`/clients/${clientSlug(c.name)}`} data-client-row={c.id}>

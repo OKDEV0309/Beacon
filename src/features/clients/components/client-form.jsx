@@ -31,7 +31,9 @@ const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: n
  * notifications about the client and its projects, by notification or by
  * email too; with nobody ticked, its Sales Rep does.
  */
-export default function ClientForm({ client, groups = [], zones = [], reps = [], selectTerms = [], canSelect = false, today = null, campaignTypes = [], callFeatures = false }) {
+export default function ClientForm({ client, groups = [], zones = [], reps = [], selectTerms = [], canSelect = false, today = null, campaignTypes = [], callFeatures = false, hasMobile = false }) {
+  // Mobile (Sean, Dec 2026): once the database has it (a client's row shows it, or the page says so).
+  const mobileField = hasMobile || Boolean(client && "mobile" in client);
   const isEdit = Boolean(client?.id);
   const router = useNavigationRouter();
   const [open, setOpen] = useState(false);
@@ -104,6 +106,11 @@ export default function ClientForm({ client, groups = [], zones = [], reps = [],
             <Field label="Phone" error={fe("phone")}>
               <Input name="phone" type="tel" defaultValue={dv("phone")} aria-invalid={invalid("phone")} />
             </Field>
+            {mobileField ? (
+              <Field label="Mobile" error={fe("mobile")}>
+                <Input name="mobile" type="tel" defaultValue={dv("mobile")} aria-invalid={invalid("mobile")} data-client-mobile />
+              </Field>
+            ) : null}
             <Field label="Email" error={fe("email")}>
               <Input name="email" type="email" defaultValue={dv("email")} maxLength={120} aria-invalid={invalid("email")} />
             </Field>

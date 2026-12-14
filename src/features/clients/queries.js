@@ -60,6 +60,7 @@ export async function getClients() {
     contact: c.contact_name ?? "—",
     email: c.email ?? "—",
     phone: c.phone ?? "—",
+    mobile: c.mobile ?? null,
     status: CLIENT_STATUS[c.status] ?? "Paused",
     state: c.state ?? null,
     // Its time zone, and when its work with us starts and ends.

@@ -142,6 +142,7 @@ export default async function ClientProfile({ params, searchParams }) {
               <Field label="Primary contact">{c.contact}</Field>
               <Field label="Agency group"><span data-agency-group>{c.group}</span></Field>
               <Field label="Phone"><span className="tabular-nums">{c.phone}</span></Field>
+              <Field label="Mobile">{c.mobile ? <span className="tabular-nums" data-client-mobile-shown>{c.mobile}</span> : null}</Field>
               <Field label="Email"><span className="break-all">{c.email}</span></Field>
               <Field label="Delivery email"><span className="break-all">{delivery}</span></Field>
               <Field label="Location">{c.city}</Field>
