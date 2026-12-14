@@ -2,6 +2,8 @@ import Link from "@/components/shared/intent-link";
 import { BackLink } from "@/components/layout/screen-trail";
 import DateRangePicker from "@/components/shared/date-range-picker";
 import { otherParams } from "@/features/dashboard/views";
+import ParamSelect from "@/components/shared/param-select";
+import { UPDATE_STATUSES } from "@/lib/appointment-updates";
 import { cn } from "@/lib/utils";
 import { notFound } from "next/navigation";
 import { Target, CalendarCheck, ListChecks, PhoneCall, CalendarSearch, ArrowRight, Percent, Download, ClipboardCheck, ClipboardList, Copy, Pencil, Send, TrendingUp } from "lucide-react";
@@ -127,9 +129,11 @@ export default async function ProjectDetail({ params, searchParams }) {
   const apptAll = sp?.aa === "all";
   const apptRange = !apptAll && isIsoDate(sp?.af) && isIsoDate(sp?.at) && sp.af <= sp.at ? { from: sp.af, to: sp.at } : null;
   const apptSpan = apptAll ? { from: "2000-01-01", to: "2100-01-01" } : apptRange ?? { from: addDays(today, -60), to: addDays(today, 60) };
+  // And by Update Status (Sean, Dec 2026: "if we're looking for just the Sold Accounts or Invalids"): ?au=.
+  const apptStatus = UPDATE_STATUSES.some(([k]) => k === sp?.au) ? sp.au : null;
   const apptSpanLabel = apptAll ? "all of them" : apptRange ? formatRange(apptRange.from, apptRange.to) : "60 days either side of today";
   const [apptUpdates, timeZone] = role(me).admin && p.type !== "DBDV"
-    ? await Promise.all([getClientAppointments({ ...apptSpan, projectId: pid }).catch(() => null), getBusinessTimeZone()])
+    ? await Promise.all([getClientAppointments({ ...apptSpan, projectId: pid, status: apptStatus }).catch(() => null), getBusinessTimeZone()])
     : [null, null];
   // A client's people (Sean, Oct 2026): their own project (Row Level Security), without its description (our billing
   // notes), pay, Edit, its reps or the Assigned filter.
@@ -303,7 +307,10 @@ export default async function ProjectDetail({ params, searchParams }) {
           <Card id="appointment-updates" data-project-appt-updates>
             <SectionHeader label="Appointment Updates" icon={ClipboardCheck}
               action={<span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground" data-appt-updates-span>{apptUpdates.length} · {apptSpanLabel}</span>} />
-            <ApptUpdatesSpan base={`/projects/${p.id}`} params={otherParams(sp, "af", "at", "aa")} range={apptRange} all={apptAll} />
+            <ApptUpdatesSpan base={`/projects/${p.id}`} params={otherParams(sp, "af", "at", "aa")} range={apptRange} all={apptAll}>
+              <ParamSelect name="au" label="Update status" placeholder="Any update" value={apptStatus ?? ""} clears={[]} className="ml-auto"
+                options={UPDATE_STATUSES.map(([value, label]) => ({ value, label }))} />
+            </ApptUpdatesSpan>
             <p className="border-b border-[var(--panel-border)] px-5 py-2 text-xs text-muted-foreground">
               The client&apos;s list, as they see it: Update Status records how each appointment went for them.
             </p>
@@ -311,7 +318,7 @@ export default async function ProjectDetail({ params, searchParams }) {
               <div className="[--table-max:36rem]">
                 <ClientAppointments rows={apptUpdates} carriers={carriers} today={today} timeZone={timeZone} back={`/projects/${p.id}#appointment-updates`} />
               </div>
-            ) : <p className="p-8 text-center text-sm text-muted-foreground">No appointments {apptAll ? "on this project yet" : apptRange ? `from ${apptSpanLabel}` : "in the 60 days either side of today"}.</p>}
+            ) : <p className="p-8 text-center text-sm text-muted-foreground">No {apptStatus ? `${UPDATE_STATUSES.find(([k]) => k === apptStatus)[1]} ` : ""}appointments {apptAll ? "on this project yet" : apptRange ? `from ${apptSpanLabel}` : "in the 60 days either side of today"}.</p>}
           </Card>
         ) : null}
 
@@ -443,7 +450,7 @@ export default async function ProjectDetail({ params, searchParams }) {
  * Appointment Updates' days (Sean, Dec 2026): 60 days either side of today (the start), a range picked, or all of
  * them; kept in the address with the page's other choices, back at the section.
  */
-function ApptUpdatesSpan({ base, params, range, all }) {
+function ApptUpdatesSpan({ base, params, range, all, children }) {
   const href = (extra) => `${base}?${new URLSearchParams({ ...params, ...extra })}#appointment-updates`.replace("?#", "#");
   const pill = (on) => cn("rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
     on ? "border-primary bg-primary/12 text-primary" : "border-[var(--panel-border)] text-muted-foreground hover:bg-muted");
@@ -455,6 +462,7 @@ function ApptUpdatesSpan({ base, params, range, all }) {
         <DateRangePicker fromName="af" toName="at" defaultFrom={range?.from} defaultTo={range?.to} maxDays={3660} active={Boolean(range)} />
       </form>
       <Link href={href({ aa: "all" })} className={pill(all)} data-appt-span="all">All</Link>
+      {children}
     </div>
   );
 }
