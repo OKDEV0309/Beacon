@@ -9,12 +9,13 @@ import { IDLE_COOKIE, idleExpired, idleLimitOf, sessionIdOf } from "@/lib/idle";
 // with its own secret (app/api/push/deliver), as it does to clear the leads and
 // appointments held in QA (app/api/delivery/flush) and to email the reminders to update an
 // appointment (app/api/appointments/nudge) and text the reminders of one
-// (app/api/appointments/texts), a lead sheet's private link,
+// (app/api/appointments/texts), a manager's own calendar for Outlook to subscribe to, by its private link
+// (app/api/calendar-feed/[token]), a lead sheet's private link,
 // whose signed token says which lead (app/sheet/[token]), and the private
 // link a client fills in their Project Info from (app/client-profile/[token]),
 // and Twilio asking what to do with a call, signed with the account's Auth
 // Token (app/api/twilio/voice). Email replies come from Resend, signed (app/api/email/inbound).
-const PUBLIC_PATHS = ["/login", "/auth", "/setup", "/sw.js", "/api/push/deliver", "/api/delivery/flush", "/api/appointments/nudge", "/api/appointments/texts", "/sheet", "/client-profile", "/request", "/api/twilio", "/api/email/inbound", "/privacy", "/terms"];
+const PUBLIC_PATHS = ["/login", "/auth", "/setup", "/sw.js", "/api/push/deliver", "/api/delivery/flush", "/api/appointments/nudge", "/api/appointments/texts", "/api/calendar-feed", "/sheet", "/client-profile", "/request", "/api/twilio", "/api/email/inbound", "/privacy", "/terms"];
 
 /**
  * True when the session has cleared two-factor. The assurance level is a

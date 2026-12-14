@@ -64,41 +64,72 @@ export async function fetchCalendar(link) {
 /** A failure in words a person can act on (never the link). */
 const reason = (err) => (err?.name === "TimeoutError" || err?.name === "AbortError" ? "The calendar took too long to answer." : String(err?.message ?? "The calendar could not be read.")).slice(0, 280);
 
+// Where a connected calendar's busy times are kept: on a project's calendar (calendar_feeds), or on its owner's own
+// main calendar (personal_calendar_feeds; Sean, Dec 2026: managers and administrators, Outlook to Lighthouse).
+const PLACES = {
+  project: {
+    feeds: "calendar_feeds", busy: "calendar_blocks",
+    row: (feed) => ({ project_id: feed.project_id, feed_id: feed.id, created_by: feed.user_id }),
+  },
+  personal: {
+    feeds: "personal_calendar_feeds", busy: "personal_busy",
+    row: (feed) => ({ feed_id: feed.id, user_id: feed.user_id }),
+  },
+};
+
 /**
  * Read a connected calendar (`feed`: its row) and replace the busy times it
- * put on its project's calendar with what it says now, from today for
- * SYNC_DAYS. On a failure what was there stays, and the reason is kept for
- * its owner. Returns { ok, busy } or { ok: false, error }.
+ * put on its calendar (`kind`: "project", or "personal" for its owner's own)
+ * with what it says now, from today for SYNC_DAYS. On a failure what was
+ * there stays, and the reason is kept for its owner. Returns { ok, busy } or
+ * { ok: false, error }.
  */
-export async function syncFeed(admin, feed, timeZone) {
+export async function syncFeed(admin, feed, timeZone, kind = "project") {
+  const place = PLACES[kind];
   const today = todayIn(timeZone);
   try {
     const text = await fetchCalendar(feed.url);
     const blocks = busyTimes(text, { timeZone, from: today, to: addDays(today, SYNC_DAYS) });
     // What it put there before is everything up to its newest row now: a list of their ids would stop
     // at the API's 1,000-row cap and leave the rest behind on every read.
-    const { data: newest, error: oldError } = await admin.from("calendar_blocks").select("id").eq("feed_id", feed.id)
+    const { data: newest, error: oldError } = await admin.from(place.busy).select("id").eq("feed_id", feed.id)
       .order("id", { ascending: false }).limit(1).maybeSingle();
     if (oldError) throw new Error(oldError.message);
     for (let i = 0; i < blocks.length; i += 250) {
-      const { error } = await admin.from("calendar_blocks").insert(blocks.slice(i, i + 250).map((b) => ({
-        project_id: feed.project_id, feed_id: feed.id, created_by: feed.user_id, starts_on: b.startsOn, ends_on: b.endsOn,
+      const { error } = await admin.from(place.busy).insert(blocks.slice(i, i + 250).map((b) => ({
+        ...place.row(feed), starts_on: b.startsOn, ends_on: b.endsOn,
         start_time: b.start == null ? null : asTime(b.start), end_time: b.end == null ? null : asTime(b.end),
       })));
       if (error) throw new Error(error.message);
     }
     // The new ones are in: now the ones they replace go.
     if (newest) {
-      const { error } = await admin.from("calendar_blocks").delete().eq("feed_id", feed.id).lte("id", newest.id);
+      const { error } = await admin.from(place.busy).delete().eq("feed_id", feed.id).lte("id", newest.id);
       if (error) throw new Error(error.message);
     }
-    await admin.from("calendar_feeds").update({ last_synced_at: new Date().toISOString(), last_error: null, busy_count: blocks.length }).eq("id", feed.id);
+    await admin.from(place.feeds).update({ last_synced_at: new Date().toISOString(), last_error: null, busy_count: blocks.length }).eq("id", feed.id);
     return { ok: true, busy: blocks.length };
   } catch (err) {
     const error = reason(err);
-    await admin.from("calendar_feeds").update({ last_synced_at: new Date().toISOString(), last_error: error }).eq("id", feed.id);
+    await admin.from(place.feeds).update({ last_synced_at: new Date().toISOString(), last_error: error }).eq("id", feed.id);
     return { ok: false, error };
   }
+}
+
+/** Read someone's own connected calendar again when it has not been read for STALE_MINUTES (their main calendar opened). */
+export async function refreshMyStaleFeed(userId) {
+  const admin = createAdminClient();
+  if (!admin || !userId) return 0;
+  const cutoff = new Date(Date.now() - STALE_MINUTES * 60_000).toISOString();
+  const { data: due } = await admin.from("personal_calendar_feeds")
+    .update({ last_synced_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .or(`last_synced_at.is.null,last_synced_at.lt.${cutoff}`)
+    .select("id, user_id, url");
+  if (!due?.length) return 0;
+  const { data: tz } = await admin.rpc("business_tz");
+  await Promise.all(due.map((feed) => syncFeed(admin, feed, tz || "America/Phoenix", "personal")));
+  return due.length;
 }
 
 /**

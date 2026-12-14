@@ -60,7 +60,7 @@ const UNTIMED = 24 * 60;
 // Time blocked out on a project's calendar (calendar_blocks, and the client's days to avoid every week), as getProjectCalendar() shapes it.
 const blocksDay = blockOn;
 // Its note and who blocked it; a busy time from someone's own calendar says only whose.
-const blockNote = (b) => (b.synced ? (b.by ? `${b.by}'s calendar` : "A connected calendar") : [b.note, b.by ? `by ${b.by}` : null].filter(Boolean).join(" · "));
+const blockNote = (b) => (b.mine ? "Your own calendar" : b.synced ? (b.by ? `${b.by}'s calendar` : "A connected calendar") : [b.note, b.by ? `by ${b.by}` : null].filter(Boolean).join(" · "));
 // A note on a time of day ("Hour Text"): what it says, who wrote it, and on which calendar when several are shown.
 const NOTED = "var(--neon-violet)";
 // A call-back reminder's colour, as the dashboard's calendar has it.

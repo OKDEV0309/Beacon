@@ -143,6 +143,39 @@ export function appointmentIcs(event, uid) {
   ].map(fold).join("\r\n") + "\r\n";
 }
 
+/**
+ * A calendar to subscribe to (Sean, Dec 2026: a manager's Lighthouse appointments and call-back reminders in their
+ * own Outlook): every event in one file, named `name`, that calendar programs read again on their own every hour or so.
+ * `events`: [{ uid, start, end, title, location, details }].
+ */
+export function subscriptionIcs(events, name) {
+  const now = stamp(new Date());
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Lighthouse CRM//My calendar//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${icsText(name)}`,
+    "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+    "X-PUBLISHED-TTL:PT1H",
+    ...events.flatMap((e) => [
+      "BEGIN:VEVENT",
+      `UID:${e.uid}`,
+      `DTSTAMP:${now}`,
+      `DTSTART:${stamp(e.start)}`,
+      `DTEND:${stamp(e.end)}`,
+      `SUMMARY:${icsText(e.title)}`,
+      ...(e.location ? [`LOCATION:${icsText(e.location)}`] : []),
+      ...(e.details ? [`DESCRIPTION:${icsText(e.details)}`] : []),
+      // Busy on their calendar for an appointment; a call-back reminder leaves them free.
+      `TRANSP:${e.free ? "TRANSPARENT" : "OPAQUE"}`,
+      "END:VEVENT",
+    ]),
+    "END:VCALENDAR",
+  ].map(fold).join("\r\n") + "\r\n";
+}
+
 /** Google Maps for an address: a search page that works in any browser, on a desktop too. */
 export const mapLink = (address) =>
   address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null;

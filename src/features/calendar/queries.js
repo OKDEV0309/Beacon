@@ -2,7 +2,7 @@
 
 import "server-only";
 import { after } from "next/server";
-import { refreshStaleFeeds } from "@/features/calendar/sync";
+import { refreshMyStaleFeed, refreshStaleFeeds } from "@/features/calendar/sync";
 import { minutesOf, weeklyBlock } from "@/lib/project-calendar";
 import { one, readAll } from "@/lib/server/query-helpers";
 import { createClient } from "@/lib/supabase/server";
@@ -151,4 +151,38 @@ export async function getMyCalendarFeed(calendarProjectId) {
   return data
     ? { id: data.id, provider: data.provider, busy: data.busy_count, syncedAt: data.last_synced_at, error: data.last_error }
     : null;
+}
+
+/**
+ * My own main calendar's sync with Outlook (Sean, Dec 2026), each way: the calendar I connected to show my busy times
+ * here (never its link), and my private subscribe link for my calendar to show Lighthouse's (`origin`: this site's).
+ */
+export async function getMyCalendarSync(origin) {
+  const supabase = await createClient();
+  const [{ data: feed }, { data: sub }] = await Promise.all([
+    supabase.from("personal_calendar_feeds").select("id, provider, busy_count, last_synced_at, last_error").maybeSingle(),
+    supabase.from("calendar_subscriptions").select("token, created_at, last_fetched_at").maybeSingle(),
+  ]);
+  return {
+    feed: feed ? { id: feed.id, provider: feed.provider, busy: feed.busy_count, syncedAt: feed.last_synced_at, error: feed.last_error } : null,
+    link: sub ? { url: `${origin}/api/calendar-feed/${sub.token}/lighthouse.ics`, since: sub.created_at, fetchedAt: sub.last_fetched_at } : null,
+  };
+}
+
+/**
+ * The times I am busy on my own connected calendar, from `from` to `to`, shaped as blocked time for my main calendar.
+ * It is read again, once this answer has gone, when it has gone stale.
+ */
+export async function getMyBusy({ userId, from, to }) {
+  if (!userId) return [];
+  const supabase = await createClient();
+  const data = await readAll((first, last) => supabase.from("personal_busy")
+    .select("id, starts_on, ends_on, start_time, end_time")
+    .lte("starts_on", to).gte("ends_on", from).order("starts_on").order("id").range(first, last));
+  after(() => refreshMyStaleFeed(userId).catch((err) => console.error("[my calendar sync]", err?.message ?? err)));
+  return (data ?? []).map((b) => ({
+    id: `mine-${b.id}`, startsOn: b.starts_on, endsOn: b.ends_on,
+    start: b.start_time ? minutesOf(b.start_time) : null, end: b.end_time ? minutesOf(b.end_time) : null,
+    note: null, weekdays: null, synced: true, mine: true, by: null, byClient: false,
+  }));
 }

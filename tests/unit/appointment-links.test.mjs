@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Unit tests for "Add to calendar" on a lead sheet, its map link, EINs and SIC labels. */
-import { appointmentIcs, appointmentSpan, calendarLinks, mapLink, outlookBody } from "../../src/lib/appointment-links.js";
+import { appointmentIcs, appointmentSpan, calendarLinks, mapLink, outlookBody, subscriptionIcs } from "../../src/lib/appointment-links.js";
 import { normalizeEin, rowsToImport } from "../../src/lib/csv.js";
 import { sicLabel } from "../../src/lib/format.js";
 import { schemas, validate } from "../../src/lib/validate.js";
@@ -75,6 +75,22 @@ check("a list's Notes are the client notes; the old system's notes to client are
   JSON.stringify(withNotes.rows[0]));
 
 check("an SIC code reads with what it means", sicLabel("1731", "Electrical Work") === "1731 – Electrical Work" && sicLabel("9999", null) === "9999" && sicLabel(null, null) === null);
+
+// A manager's own calendar to subscribe to (Dec 2026): every event in one file, named, refreshed hourly.
+{
+  const span = appointmentSpan("2026-12-15", "10:00 AM", 30, "America/Phoenix");
+  const ics = subscriptionIcs([
+    { uid: "appointment-1@lighthouse-crm", ...span, title: "Appt: Acme, Inc; Co", details: "Contact: Pat\nPhone: 555" },
+    { uid: "reminder-2@lighthouse-crm", start: span.start, end: span.end, title: "Call back: Acme", free: true },
+  ], "Lighthouse");
+  const lines = ics.split("\r\n");
+  check("a subscription calendar: named, refreshed hourly, both events", lines[0] === "BEGIN:VCALENDAR" && lines.includes("X-WR-CALNAME:Lighthouse")
+    && lines.includes("REFRESH-INTERVAL;VALUE=DURATION:PT1H") && lines.filter((l) => l === "BEGIN:VEVENT").length === 2 && ics.endsWith("END:VCALENDAR\r\n"), ics);
+  check("…at the appointment's time (10 AM Arizona is 17:00 UTC)", lines.includes("DTSTART:20261215T170000Z") && lines.includes("DTEND:20261215T173000Z"));
+  check("…its text escaped", lines.includes("SUMMARY:Appt: Acme\\, Inc\\; Co") && lines.includes("DESCRIPTION:Contact: Pat\\nPhone: 555"), lines.join(" | "));
+  check("…an appointment busy, a reminder free", lines.indexOf("TRANSP:OPAQUE") < lines.indexOf("TRANSP:TRANSPARENT") && lines.includes("TRANSP:TRANSPARENT"));
+  check("…an empty one still a calendar", subscriptionIcs([], "Lighthouse").includes("BEGIN:VCALENDAR\r\n") && !subscriptionIcs([], "Lighthouse").includes("VEVENT"));
+}
 
 console.log(failures ? `\n${failures} appointment link check(s) failed.\n` : "\nAll appointment link checks passed.\n");
 process.exit(failures ? 1 : 0);

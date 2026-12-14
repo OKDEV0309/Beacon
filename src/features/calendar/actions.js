@@ -3,7 +3,7 @@
 /** Time blocked out on a project's calendar. */
 
 import { revalidatePath } from "next/cache";
-import { check, currentAppUser, fail, idFrom, logActivity, ok } from "@/lib/server/action-helpers";
+import { check, currentAppUser, fail, idFrom, logActivity, ok, requestOrigin } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { busyTimes, calendarLink } from "@/lib/busy-times";
 import { addDays, daysBetween, todayIn, weekdayOf } from "@/lib/dates";
@@ -174,4 +174,102 @@ export async function disconnectCalendar(formData) {
   await logActivity(supabase, "calendar.disconnect", { entity: "project", entityId: data[0].project_id });
   revalidatePath("/calendar");
   return ok({ id });
+}
+
+// ---------------------------------------------------------------------------
+// A manager's or administrator's own main calendar, synced with Outlook (Sean, Dec 2026), each way by itself:
+// their own calendar's busy times shown here, and their appointments and call-back reminders in their calendar.
+// ---------------------------------------------------------------------------
+
+async function staffMe(supabase) {
+  const me = await currentAppUser(supabase);
+  if (!me) return { error: "Sign in again to do that." };
+  if (me.role === "client") return { error: "Your calendar syncs with a project's calendar: choose the project first." };
+  return { me };
+}
+
+/**
+ * Outlook → Lighthouse: connect my own calendar (Google, Outlook or iCloud) by its private link, so the times I am
+ * busy show on my main calendar. Read once here, so a wrong link is said at once; connecting again replaces it.
+ */
+export async function connectMyCalendar(prevState, formData) {
+  const link = calendarLink(formData.get("url"));
+  if (link.error) return fail(link.error, { url: link.error });
+  const supabase = await createClient();
+  const { me, error: who } = await staffMe(supabase);
+  if (who) return fail(who);
+  const admin = createAdminClient();
+  if (!admin) return fail(ADMIN_UNAVAILABLE);
+  const { data: tz } = await supabase.rpc("business_tz");
+  const timeZone = tz || "America/Phoenix";
+  try {
+    busyTimes(await fetchCalendar(link.url), { timeZone, from: todayIn(timeZone), to: todayIn(timeZone) });
+  } catch (err) {
+    const message = err?.name === "TimeoutError" ? "The calendar took too long to answer. Try again." : String(err?.message ?? "That calendar could not be read.");
+    return fail(message, { url: message });
+  }
+  const { data: mine } = await supabase.from("personal_calendar_feeds").select("id").maybeSingle();
+  const saved = mine
+    ? await supabase.from("personal_calendar_feeds").update({ url: link.url, provider: link.provider, last_error: null }).eq("id", mine.id).select("id, user_id, url").single()
+    : await supabase.from("personal_calendar_feeds").insert({ user_id: me.id, url: link.url, provider: link.provider }).select("id, user_id, url").single();
+  if (saved.error) return fail(saved.error);
+  const result = await syncFeed(admin, saved.data, timeZone, "personal");
+  await logActivity(supabase, "calendar.connect_mine", { entity: "user", entityId: me.id, detail: link.provider, userId: me.id });
+  revalidatePath("/calendar");
+  return result.ok ? ok({ provider: link.provider, busy: result.busy }) : fail(result.error, { url: result.error });
+}
+
+/** Read my own connected calendar again now. */
+export async function syncMyCalendarNow() {
+  const supabase = await createClient();
+  const [{ data: feed }, { data: tz }] = await Promise.all([
+    supabase.from("personal_calendar_feeds").select("id, user_id, url").maybeSingle(), supabase.rpc("business_tz"),
+  ]);
+  if (!feed) return fail("Your calendar isn't connected.");
+  const admin = createAdminClient();
+  if (!admin) return fail(ADMIN_UNAVAILABLE);
+  const result = await syncFeed(admin, feed, tz || "America/Phoenix", "personal");
+  revalidatePath("/calendar");
+  return result.ok ? ok({ busy: result.busy }) : fail(result.error);
+}
+
+/** Disconnect my own calendar: its busy times go from my main calendar, and the link is forgotten. */
+export async function disconnectMyCalendar() {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("personal_calendar_feeds").delete().not("id", "is", null).select("id, user_id");
+  if (error) return fail(error);
+  if (!data?.length) return fail("It's already disconnected.");
+  await logActivity(supabase, "calendar.disconnect_mine", { entity: "user", entityId: data[0].user_id });
+  revalidatePath("/calendar");
+  return ok({ id: data[0].id });
+}
+
+/**
+ * Lighthouse → Outlook: my private subscribe link (a new one ends any before it), for my own calendar to show my
+ * appointments and call-back reminders. The link itself is made by the database, never given.
+ */
+export async function makeMyCalendarLink() {
+  const supabase = await createClient();
+  const { me, error: who } = await staffMe(supabase);
+  if (who) return fail(who);
+  const { error: gone } = await supabase.from("calendar_subscriptions").delete().eq("user_id", me.id);
+  if (gone) return fail(gone);
+  const { data, error } = await supabase.from("calendar_subscriptions").insert({ user_id: me.id }).select("token").single();
+  if (error) return fail(error);
+  await logActivity(supabase, "calendar.subscribe_link", { entity: "user", entityId: me.id, userId: me.id });
+  revalidatePath("/calendar");
+  return ok({ url: `${await requestOrigin()}/api/calendar-feed/${data.token}/lighthouse.ics` });
+}
+
+/** Stop sending my Lighthouse calendar out: the link stops working (my calendar keeps what it had until it refreshes). */
+export async function stopMyCalendarLink() {
+  const supabase = await createClient();
+  const { me, error: who } = await staffMe(supabase);
+  if (who) return fail(who);
+  const { data, error } = await supabase.from("calendar_subscriptions").delete().eq("user_id", me.id).select("user_id");
+  if (error) return fail(error);
+  if (!data?.length) return fail("It's already stopped.");
+  await logActivity(supabase, "calendar.subscribe_stop", { entity: "user", entityId: me.id, userId: me.id });
+  revalidatePath("/calendar");
+  return ok({});
 }

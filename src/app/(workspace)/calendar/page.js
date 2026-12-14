@@ -12,7 +12,9 @@ import ParamSelect from "@/components/shared/param-select";
 import BlockedTime from "@/features/calendar/components/blocked-time";
 import { dayMarks } from "@/lib/project-calendar";
 import CalendarSync from "@/features/calendar/components/calendar-sync";
-import { getBlocksAcross, getCalendarProjects, getMyCalendarFeed, getNotesAcross, getProjectCalendar } from "@/features/calendar/queries";
+import { getBlocksAcross, getCalendarProjects, getMyBusy, getMyCalendarFeed, getMyCalendarSync, getNotesAcross, getProjectCalendar } from "@/features/calendar/queries";
+import MyCalendarSync from "@/features/calendar/components/my-calendar-sync";
+import { requestOrigin } from "@/lib/server/action-helpers";
 import { AddNoteButton } from "@/features/calendar/components/project-calendar";
 import { getCurrentUser } from "@/lib/server/session";
 import { getMyReminders } from "@/features/dashboard/queries";
@@ -79,7 +81,10 @@ export default async function CalendarPage({ searchParams }) {
   const rangeEnd = addDays(rangeStart, (view === "day" ? 1 : 7) - 1);
   // Their own call-back reminders on the days on show (Sean, Dec 2026), as on their dashboard's calendar.
   const remindersOn = view === "month" ? { from: monthGrid(anchor)[0], to: monthEnd(anchor) } : { from: rangeStart, to: rangeEnd };
-  const [projectCalendar, myFeed, together, shownData, notesTogether, reminders] = await Promise.all([
+  // Their own main calendar (no project's open, nor several together): synced with their own Outlook, each way as
+  // they choose (Sean, Dec 2026), with their busy times on it.
+  const mainCalendar = staff && !openId && !togetherIds?.length;
+  const [projectCalendar, myFeed, together, shownData, notesTogether, reminders, mySync, myBusy] = await Promise.all([
     openId ? getProjectCalendar({ projectId: openId, from: monthGrid(shown.from)[0], to: shown.to }) : null,
     openId ? getMyCalendarFeed(openId) : null,
     togetherIds?.length ? getBlocksAcross({ projectIds: togetherIds, from: monthGrid(shown.from)[0], to: shown.to }) : null,
@@ -87,9 +92,11 @@ export default async function CalendarPage({ searchParams }) {
     // Notes on the times of several calendars shown together, as their blocked time.
     togetherIds?.length ? getNotesAcross({ projectIds: togetherIds, from: monthGrid(shown.from)[0], to: shown.to }) : null,
     staff ? getMyReminders({ userId: me.id, ...remindersOn, timeZone }) : [],
+    mainCalendar ? requestOrigin().then(getMyCalendarSync) : null,
+    mainCalendar ? getMyBusy({ userId: me.id, from: monthGrid(shown.from)[0], to: shown.to }) : null,
   ]);
   const notes = projectCalendar?.notes ?? notesTogether;
-  const blocks = projectCalendar?.blocks ?? together;
+  const blocks = projectCalendar?.blocks ?? together ?? (myBusy?.length ? myBusy : null);
   const upcoming = (blocks ?? []).filter((b) => b.endsOn >= today).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
   const blockedDays = blocks
     ? Object.fromEntries(Object.entries(dayMarks({ blocks }, monthGrid(shown.from)[0], shown.to)).map(([d, m]) => [d, m.blocked]))
@@ -135,6 +142,7 @@ export default async function CalendarPage({ searchParams }) {
             ) : calendars.length ? (
               <span className="text-xs text-muted-foreground">Choose a project to see and block out time on its calendar.</span>
             ) : null}
+            {mySync ? <span className="ml-auto"><MyCalendarSync sync={mySync} /></span> : null}
           </div>
         ) : null}
         <CalendarView
