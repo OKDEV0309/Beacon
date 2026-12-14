@@ -1,19 +1,27 @@
-import { BellRing, Send, Clock, ToggleRight } from "lucide-react";
+import { BellRing, Send, Clock, ToggleRight, UserCog } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import ToggleSwitch from "@/components/shared/toggle-switch";
 import StatTile from "@/components/shared/stat-tile";
 import SectionHeader from "@/components/shared/section-header";
 import { Card } from "@/components/ui/card";
-import { getAlerts } from "@/features/alerts/queries";
-import { setAlertRuleEnabled } from "@/features/alerts/actions";
+import ParamSelect from "@/components/shared/param-select";
+import { getAlerts, getPersonNotices, PERSON_TOPIC_EXTRA } from "@/features/alerts/queries";
+import { setAlertRuleEnabled, setPersonNotice } from "@/features/alerts/actions";
+import StopWatchingButton from "@/features/alerts/components/stop-watching-button";
 
 export const dynamic = "force-dynamic";
 
 const dot = { hot: "var(--neon-rose)", appt: "var(--neon-emerald)", survey: "var(--neon-violet)", new: "var(--muted-foreground)" };
 
-export default async function AlertsPage() {
-  const { alertRules, recentAlerts, sentLastWeek, sentPerDay } = await getAlerts();
+export default async function AlertsPage({ searchParams }) {
+  const sp = await searchParams;
+  const personId = /^[1-9]\d*$/.test(String(sp?.person ?? "")) ? Number(sp.person) : null;
+  const [{ alertRules, recentAlerts, sentLastWeek, sentPerDay }, who] = await Promise.all([getAlerts(), getPersonNotices(personId)]);
   const enabled = alertRules.filter((r) => r.on).length;
+  const topics = [
+    ...alertRules.map((r) => ({ topic: r.trigger, name: r.name, on: r.on })),
+    ...PERSON_TOPIC_EXTRA.map((t) => ({ ...t, on: true })),
+  ];
 
   const tiles = [
     { label: "Alert Rules", value: String(alertRules.length), note: "configured",
@@ -78,6 +86,91 @@ export default async function AlertsPage() {
             </div>
           </Card>
         </div>
+
+        <Card data-person-notices>
+          <SectionHeader label="By Person" icon={UserCog} />
+          <div className="space-y-4 p-5">
+            <div className="flex flex-wrap items-center gap-3">
+              <ParamSelect name="person" label="Person" value={who.person ? String(who.person.id) : ""} options={who.options} placeholder="Choose a person" clears={[]} />
+              <p className="text-sm text-muted-foreground">What one person is sent, and why. Switch an alert off for them alone; the rules above still apply to everyone.</p>
+            </div>
+            {who.person && (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <div className="space-y-4 text-sm">
+                  <div>
+                    <div className="mb-1 font-medium">Why they get notices</div>
+                    <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
+                      {who.person.role === "admin" && (
+                        <li data-why="admin">
+                          Administrator: notices sent to all administrators
+                          {who.person.adminNotices === "all" ? ", for every client" : ", for their own clients only"} (set on their user page).
+                        </li>
+                      )}
+                      {who.watching.length > 0 && <li data-why="watcher">Watches {who.watching.length} client{who.watching.length === 1 ? "" : "s"}: their appointments set and updates.</li>}
+                      {who.repOf.some((c) => c.hears) && <li data-why="rep">Sales Rep of clients nobody watches: those clients&apos; appointments set and updates.</li>}
+                      <li>Their own work: appointments they set or follow up, leads and projects assigned to them, reminders.</li>
+                    </ul>
+                  </div>
+                  <div>
+                    <div className="mb-1 font-medium">Clients they watch</div>
+                    {who.watching.length ? (
+                      <ul className="divide-y divide-[var(--panel-border)] rounded-md border border-[var(--panel-border)]">
+                        {who.watching.map((c) => (
+                          <li key={c.id} data-watching={c.id} className="flex items-center justify-between gap-2 px-3 py-1.5">
+                            <span className="truncate">{c.name}{c.byEmail ? <span className="text-muted-foreground"> · by email too</span> : null}</span>
+                            <StopWatchingButton userId={who.person.id} companyId={c.id} client={c.name} />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-muted-foreground">None.</p>
+                    )}
+                    <p className="mt-1 text-xs text-muted-foreground">A client left with no one watching goes to its Sales Rep. Watchers are chosen on each client&apos;s page.</p>
+                  </div>
+                  {who.repOf.length > 0 && (
+                    <div>
+                      <div className="mb-1 font-medium">Sales Rep of</div>
+                      <ul className="space-y-0.5">
+                        {who.repOf.map((c) => (
+                          <li key={c.id} data-rep-of={c.id}>
+                            {c.name} <span className="text-muted-foreground">· {c.hears ? "hears of it (no one watches)" : "others watch it"}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-sm font-medium">
+                    <span>Alerts</span>
+                    <span className="text-xs font-normal text-muted-foreground">sent to them, last 30 days</span>
+                  </div>
+                  <div className="divide-y divide-[var(--panel-border)]">
+                    {topics.map((t) => (
+                      <div key={`${who.person.id}:${t.topic}`} data-person-topic={t.topic} className="flex items-center justify-between gap-3 py-2">
+                        <div className="min-w-0 text-sm">
+                          {t.name}
+                          {!t.on && <span className="text-muted-foreground"> · rule off for everyone</span>}
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="w-12 text-right text-sm tabular-nums text-muted-foreground">{(who.counts[t.topic] ?? 0).toLocaleString()}</span>
+                          <ToggleSwitch
+                            key={`${who.person.id}:${t.topic}`}
+                            id={`${who.person.id}:${t.topic}`}
+                            defaultChecked={!who.muted.includes(t.topic)}
+                            name={`${t.name} for ${who.person.name}`}
+                            action={setPersonNotice}
+                            field="enabled"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </Card>
       </div>
     </>
   );

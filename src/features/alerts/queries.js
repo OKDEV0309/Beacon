@@ -25,7 +25,7 @@ const ALERT_TONE = {
 // What each rule does, as the database sends it (notify_users() and the
 // triggers that call it). Every rule that runs sends in-app notifications.
 const DESC = {
-  appt_created: "When appointments are set: administrators and the client's Sales Rep. The client hears once QA has passed it, but not of an import's.",
+  appt_created: "When appointments are set: administrators and the client's watchers (its Sales Rep when nobody watches). The client hears once QA has passed it, but not of an import's.",
   appt_confirmed: "When an appointment is confirmed: the client's portal users.",
   appt_qa: "When an appointment fails QA: the rep who set it, with the QA note.",
   hot_lead: "When a hot lead is assigned: the rep it went to. Bulk assignments arrive as one summary.",
@@ -81,6 +81,7 @@ export async function getAlerts() {
   return {
     alertRules: (rules.data ?? []).map((r) => ({
       id: r.id,
+      trigger: r.trigger,
       name: r.name,
       desc: DESC[r.trigger] ?? r.trigger,
       on: r.enabled,
@@ -95,5 +96,65 @@ export async function getAlerts() {
     sentLastWeek: [...perDay.values()].reduce((a, b) => a + b, 0),
     sentPerDay: [...perDay.values()],
     notRunning: (rules.data ?? []).filter((r) => NOT_RUNNING.has(r.trigger)).length,
+  };
+}
+
+// The alert types one person can be switched off for: every rule, plus the appointment updates
+// (results, sales) that go out without one. notice_topic() names a notice's type the same way.
+export const PERSON_TOPIC_EXTRA = [
+  { topic: "appt_update", name: "Appointment updates", desc: "Results and sales on appointments they set or follow up, or on their clients'." },
+];
+
+/**
+ * Who gets what, for one person (Sean, Dec 2026: "what each person is set up to get… by manager"):
+ * the staff to choose from, and for the one chosen the clients they hear about (as a watcher or as
+ * Sales Rep), the alert types switched off for them and what they were sent in the last 30 days.
+ */
+export async function getPersonNotices(personId) {
+  const supabase = await createClient();
+  const { data: people, error } = await supabase
+    .from("users")
+    .select("id, first_name, last_name, email, role, admin_notices")
+    .in("role", ["admin", "manager", "agent"])
+    .eq("status", "active")
+    .is("deleted_at", null)
+    .order("first_name");
+  if (error) throw error;
+  const person = (people ?? []).find((p) => p.id === personId) ?? null;
+  const options = (people ?? []).map((p) => ({
+    value: String(p.id),
+    label: `${[p.first_name, p.last_name].filter(Boolean).join(" ") || p.email} (${p.role})`,
+  }));
+  if (!person) return { options, person: null };
+
+  const [watching, repOf, mutes, counts] = await Promise.all([
+    supabase.from("client_watchers").select("by_email, company:companies(id, name, deleted_at)").eq("user_id", person.id),
+    supabase
+      .from("companies")
+      .select("id, name, watchers:client_watchers(user_id)")
+      .eq("sales_rep_id", person.id)
+      .is("deleted_at", null)
+      .order("name"),
+    supabase.from("notice_mutes").select("topic").eq("user_id", person.id),
+    supabase.rpc("notice_counts", { p_user: person.id }),
+  ]);
+  for (const r of [watching, repOf, mutes, counts]) if (r.error) throw r.error;
+
+  return {
+    options,
+    person: {
+      id: person.id,
+      name: [person.first_name, person.last_name].filter(Boolean).join(" ") || person.email,
+      role: person.role,
+      adminNotices: person.admin_notices,
+    },
+    watching: (watching.data ?? [])
+      .map((w) => ({ ...one(w.company), byEmail: w.by_email }))
+      .filter((c) => c.id && !c.deleted_at)
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    // A Sales Rep hears of the client only while nobody is chosen to watch it.
+    repOf: (repOf.data ?? []).map((c) => ({ id: c.id, name: c.name, hears: !(c.watchers ?? []).length })),
+    muted: (mutes.data ?? []).map((m) => m.topic),
+    counts: Object.fromEntries((counts.data ?? []).map((c) => [c.topic, Number(c.n)])),
   };
 }
