@@ -2,9 +2,9 @@
  * Motion that gives way (Sean, Dec 2026: "there's like a second delay to where the page has to catch up to what I'm
  * scrolling… I finished typing before it came up on the screen"). The animated wallpapers, the top bar's light and the
  * LIVE dot kept the screen repainting all the time, which a busy computer (and a shared screen) feels as lag. While
- * someone scrolls or types, they pause (html[data-busy]), and go on a moment after; when they run, the
- * wallpapers draw 30 frames a second, not 60. Not for a click (Dec 2026: every button press froze them for a
- * second, which looked like a hitch): a click is over at once, and what it changes is drawn either way.
+ * someone scrolls, they pause (html[data-busy]), and go on a moment after; when they run, the wallpapers draw 30
+ * frames a second, not 60. Not for a click or typing (Dec 2026: the animation stopping at every button press and
+ * keystroke looked like a hitch).
  */
 
 const QUIET_MS = 500;
@@ -28,16 +28,16 @@ function poke() {
   timer = setTimeout(() => set(false), QUIET_MS);
 }
 
-/** Starts listening (once) for scrolling and typing anywhere on the page. */
+/** Starts listening (once) for scrolling anywhere on the page. */
 export function watchActivity() {
   if (watching || typeof window === "undefined") return;
   watching = true;
-  for (const type of ["wheel", "scroll", "keydown", "touchmove", "input"]) {
+  for (const type of ["wheel", "scroll", "touchmove"]) {
     window.addEventListener(type, poke, { passive: true, capture: true });
   }
 }
 
-/** Whether someone is scrolling or typing right now. */
+/** Whether someone is scrolling right now. */
 export const isBusy = () => busy;
 
 /**
