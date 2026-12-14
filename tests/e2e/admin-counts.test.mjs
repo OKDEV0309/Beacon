@@ -95,12 +95,21 @@ try {
   // A to Z by name, whatever role is shown (Sean, Nov 2026).
   const names = () => admin.ev(`[...document.querySelectorAll('[data-user-link]')].map((a) => a.textContent.trim())`);
   const aToZ = (list) => list.length > 1 && list.every((n, i) => !i || list[i - 1].localeCompare(n, "en", { sensitivity: "base" }) <= 0);
+  // Starts on the managers (Sean, Dec 2026: "so clients don't get mixed in with 'all' to start with").
+  const roles = () => admin.ev(`[...document.querySelectorAll('tbody tr')].map((r) => r.cells[1]?.textContent.trim()).filter(Boolean)`);
   await admin.go("/users", 5000);
+  const opened = await roles();
+  check("Users & Access opens on the managers alone", opened.length > 0 && opened.every((r) => /manager/i.test(r)), JSON.stringify(opened));
+  const managers = await names();
+  check("…A to Z by name", aToZ(managers) || managers.length < 2, JSON.stringify(managers));
+  await admin.click('[role=group][aria-label="Filter by Role"] button', "All");
+  await until(async () => /role=all/.test(await admin.url()));
+  const all = await roles();
+  check("All: everyone, clients too, and says so in the address", all.some((r) => !/manager/i.test(r)) && /role=all/.test(await admin.url()), `${await admin.url()} ${JSON.stringify(all)}`);
   const everyone = await names();
   check("the users A to Z by name", aToZ(everyone), JSON.stringify(everyone));
-  await admin.go("/users?role=manager", 5000);
-  const managers = await names();
-  check("…a role's too", aToZ(managers) || managers.length < 2, JSON.stringify(managers));
+  await admin.go(`/users?q=${encodeURIComponent("client@beacon.test")}`, 5000);
+  check("a link searching for someone looks among everyone", (await names()).length >= 1, JSON.stringify(await names()));
   await admin.go(`/users?q=mike`, 5000);
   await admin.click("[data-user-link]", "Mike");
   await until(() => admin.ev(`!!document.querySelector('[role=dialog] input[name="start_date"]')`));

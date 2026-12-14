@@ -32,6 +32,11 @@ const statusTone = { Active: "emerald", Invited: "amber", Disabled: "slate" };
 
 export default async function UsersPage({ searchParams }) {
   const params = readListParams(await searchParams, ["role", "status", "mfa"]);
+  // Starts on the managers (Sean, Dec 2026: "so clients don't get mixed in with 'all' to start with"); All says so
+  // in the address (?role=all), so choosing it shows everyone rather than coming back here. A link that searches for
+  // someone (a notification's, another page's) looks among everyone.
+  if (!params.filters.role && !params.q) params.filters.role = "manager";
+  else if (params.filters.role === "all") delete params.filters.role;
   const [{ rows, total }, users, lookups, payProfiles, payRules, me, timezones, staff] = await Promise.all([
     listUsers(params), getUserStats(), getLookups(), getPayProfiles(), getPayRules(), getCurrentUser(), getTimeZones(), getAssignableStaff(),
   ]);
@@ -84,6 +89,7 @@ export default async function UsersPage({ searchParams }) {
             empty="No users yet."
             query={params.q}
             selected={params.filters}
+            allValues={{ role: "all" }}
             paging={pageInfo(total, params.page, params.perPage)}
             rows={rows.map((u) => ({
               id: u.id,
