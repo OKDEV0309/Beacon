@@ -187,3 +187,15 @@ export function fundingTotals(payments) {
 export const billingWords = (billing) => (billing === "semimonthly" ? "on the 1st & 15th" : "on the 1st");
 
 export const usd = (n) => Number(n ?? 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
+
+/**
+ * The end of a bill's period for what was produced: the 14th for the first half of a month billed twice
+ * (its label "Dec 1–14, 2026"), else the month's last day. Null for an installment.
+ */
+export function periodEnd(p) {
+  if (p.periodTo) return p.periodTo;
+  if (p.kind !== "monthly" || !p.period) return null;
+  if (String(p.label).includes("–") && p.period.endsWith("-01")) return `${p.period.slice(0, 8)}14`;
+  const [y, m] = p.period.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { one } from "@/lib/server/query-helpers";
 
 const payment = (r) => ({
-  id: r.id, kind: r.kind, seq: r.seq, period: r.period, label: r.label, due: r.due_date, amount: Number(r.amount),
+  id: r.id, projectId: r.project_id, kind: r.kind, seq: r.seq, period: r.period, label: r.label, due: r.due_date, amount: Number(r.amount),
   leads: r.leads, appts: r.appts, fees: Number(r.fees), select: Number(r.select_fee ?? 0), paidAt: r.paid_at, removedAt: r.removed_at ?? null, repRemindedAt: r.rep_reminded_at, clientRemindedAt: r.client_reminded_at,
 });
 
@@ -30,31 +30,23 @@ export async function getProjectFunding(projectId) {
 }
 
 /**
- * The payments the signed-in person looks after (the database keeps a Sales Rep to their
- * clients'): unpaid, and those paid in the last 60 days, each with its project and client, and
- * its client's Sales Rep (`salesRepId`). Removed ones (a stopped program) left out.
+ * Payments Due (Sean, Dec 2026: "all payments that are due instead of just subscriptions"): every
+ * payment the signed-in person may see (an administrator, every client's; a Sales Rep, their own):
+ * installments and bills for what was produced, unpaid or paid in the last 60 days, and each producing
+ * program's period still running (`kind: "accruing"`, billed when it ends). Soonest due first.
  */
 export async function getPaymentsDue(today) {
   const supabase = await createClient();
-  const since = new Date(Date.parse(`${today}T00:00:00Z`) - 60 * 86400000).toISOString();
-  const { data, error } = await supabase.from("project_payments")
-    .select("*, project:projects(id, name, deleted_at, company:companies(id, name, payment_reminders, sales_rep_id, sales_rep:users!companies_sales_rep_id_fkey(first_name, last_name)))")
-    .or(`paid_at.is.null,paid_at.gte.${since}`)
-    .is("removed_at", null)
-    .order("due_date", { ascending: true, nullsFirst: false })
-    .limit(1000);
+  const { data, error } = await supabase.rpc("payments_due_rows", { p_today: today });
   if (error) throw error;
-  return (data ?? []).map((r) => {
-    const project = one(r.project);
-    const company = one(project?.company);
-    const rep = one(company?.sales_rep);
-    return {
-      ...payment(r),
-      projectId: project?.id, project: project?.name ?? "—", deleted: Boolean(project?.deleted_at),
-      clientId: company?.id, client: company?.name ?? "—",
-      reminders: Boolean(company?.payment_reminders),
-      salesRepId: company?.sales_rep_id ?? null,
-      salesRep: rep ? [rep.first_name, rep.last_name].filter(Boolean).join(" ") : null,
-    };
-  }).filter((p) => !p.deleted);
+  return (data ?? []).map((r) => ({
+    ...payment(r),
+    plan: r.plan, billing: r.billing, periodTo: r.period_to,
+    rates: { lead: Number(r.lead_rate ?? 0), appt: Number(r.appt_rate ?? 0) },
+    projectId: r.project_id, project: r.project ?? "—",
+    clientId: r.client_id, client: r.client ?? "—",
+    reminders: Boolean(r.reminders),
+    salesRepId: r.sales_rep_id ?? null,
+    salesRep: r.sales_rep ?? null,
+  })).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999") || b.amount - a.amount);
 }

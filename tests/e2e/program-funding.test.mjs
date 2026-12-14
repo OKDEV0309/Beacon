@@ -163,8 +163,23 @@ try {
     await admin.go("/payments", 6000);
     const page = (await when(admin, `(() => { const t = document.querySelector('[data-payments-page]')?.innerText; return t && t.includes(${JSON.stringify(`${TAG} Own Co`)}) ? t : null; })()`)) ?? "";
     check("a Sales Rep too: their own client's payments only, not Sean's", page.includes(`${TAG} Own Co`) && !page.includes(`${TAG} Insurance`), page.slice(0, 300));
-    check("…no switch to all clients", !(await admin.ev("!!document.querySelector('[data-payments-scope]')")));
+    check("…a Sales Rep filter to pick all (Sean, Dec 2026)", Boolean(await admin.ev("!!document.querySelector('[data-payments-filters]')")));
     if (SHOTS) { await sleep(2500); await admin.screenshot(`${SHOTS}/payments-rep.png`); }
+    await admin.go("/payments?rep=all", 6000);
+    const everyone = (await when(admin, `(() => { const t = document.querySelector('[data-payments-page]')?.innerText; return t && t.includes(${JSON.stringify(`${TAG} Insurance`)}) ? t : null; })()`)) ?? "";
+    check("…all sales reps: Sean's client's too", everyone.includes(`${TAG} Own Co`) && everyone.includes(`${TAG} Insurance`), everyone.slice(0, 300));
+    await admin.go(`/payments?rep=all&client=${own}`, 6000);
+    const one = (await when(admin, `(() => { const t = document.querySelector('[data-payments-page]')?.innerText; return t && t.includes(${JSON.stringify(`${TAG} Own Co`)}) ? t : null; })()`)) ?? "";
+    check("…by client: only that client's", one.includes(`${TAG} Own Co`) && !one.includes(`${TAG} DBDev`), one.slice(0, 300));
+    await admin.go("/payments?rep=all&type=production", 6000);
+    await when(admin, "!!document.querySelector('[data-payments-filters]')");
+    await sleep(800);
+    check("…production only: no installments", !(await admin.ev(`(document.querySelector('[data-payments-page]')?.innerText ?? '').includes('Payment 1 of 1')`)));
+    await admin.go(`/payments?rep=all&client=${own}`, 6000);
+    await when(admin, "!!document.querySelector('[data-payment-detail]')");
+    await admin.ev("document.querySelector('[data-payment-detail]').click()");
+    const parts = (await when(admin, "document.querySelector('[data-payment-parts]')?.innerText")) ?? "";
+    check("…the green box opens what the payment is for", /Total/.test(parts) && /\$500/.test(parts), parts);
     await admin.go(`/projects/${P}`, 6000);
     await when(admin, "!!document.querySelector('[data-project-header], h1, main')");
     await sleep(1500);

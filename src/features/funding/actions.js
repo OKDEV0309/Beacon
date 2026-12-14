@@ -123,3 +123,22 @@ export async function setClientPaymentReminders(companyId, on) {
   revalidatePath("/payments");
   return ok({ on: Boolean(on) });
 }
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * What a bill for what was produced is for (Sean, Dec 2026: "click on the green box… a listing of what the
+ * $500 is for"): the project's leads and appointments from `from` to `to`, each with its lead and day, and
+ * whether it was invalid (not charged) or isn't billed on this program. An administrator or the Sales Rep.
+ */
+export async function getPaymentItems(projectId, from, to) {
+  const id = idOf(projectId);
+  if (!id || !ISO_DAY.test(String(from ?? "")) || !ISO_DAY.test(String(to ?? "")) || from > to) return fail("That bill's period couldn't be read.");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("payment_items", { p_project: id, p_from: from, p_to: to });
+  if (error) return fail(error);
+  return ok((data ?? []).map((r) => ({
+    kind: r.kind, at: r.at, leadId: r.lead_id, apptId: r.appointment_id, name: r.name,
+    invalid: Boolean(r.invalid), billed: Boolean(r.billed), rate: Number(r.rate ?? 0),
+  })));
+}

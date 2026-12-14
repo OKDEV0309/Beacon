@@ -2,6 +2,7 @@ import { Wallet } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import SectionHeader from "@/components/shared/section-header";
 import PaymentActions from "@/features/funding/components/payment-actions";
+import PaymentDetail from "@/features/funding/components/payment-detail";
 import StopProgram from "@/features/funding/components/stop-program";
 import { FUNDING_PLANS, billingWords, billsMonthly, fundingSchedule, fundingTotals, readFunding, usd } from "@/lib/funding";
 import { formatIso } from "@/lib/dates";
@@ -93,18 +94,21 @@ export function PaymentList({ payments, reminders, today, extra }) {
       {payments.map((p) => {
         const late = !p.paidAt && !p.removedAt && p.due && p.due < today;
         return (
-          <div key={p.id} data-payment={p.id} data-payment-late={late || undefined} data-payment-removed={p.removedAt ? "" : undefined}
+          <div key={p.id ?? `${p.projectId}-${p.period}`} data-payment={p.id ?? undefined} data-payment-accruing={p.kind === "accruing" ? p.projectId : undefined} data-payment-late={late || undefined} data-payment-removed={p.removedAt ? "" : undefined}
             className={cn("flex flex-wrap items-center justify-between gap-3 px-5 py-3", p.removedAt && "opacity-60")}>
             <div className={cn("min-w-0", p.removedAt && "line-through decoration-muted-foreground/60")}>
               <div className="text-sm font-medium">{p.label}{extra ? extra(p) : null}</div>
               <div className="text-xs text-muted-foreground">
-                <span className={cn(late && "font-semibold text-rose-500")}>{p.due ? `${late ? "Overdue · was due" : "Due"} ${formatIso(p.due, "medium")}` : "No due date"}</span>
+                <span className={cn(late && "font-semibold text-rose-500")}>
+                  {p.kind === "accruing" ? `So far · period runs through ${formatIso(p.periodTo, "medium")} · due ${formatIso(p.due, "medium")}`
+                    : p.due ? `${late ? "Overdue · was due" : "Due"} ${formatIso(p.due, "medium")}` : "No due date"}
+                </span>
                 {" · "}{covers(p)}
               </div>
             </div>
             <div className="flex items-center gap-4">
-              <span className="text-sm font-semibold tabular-nums" data-payment-amount>{usd(p.amount)}</span>
-              <PaymentActions payment={p} reminders={typeof reminders === "function" ? reminders(p) : reminders} />
+              <PaymentDetail payment={p} />
+              {p.kind === "accruing" ? null : <PaymentActions payment={p} reminders={typeof reminders === "function" ? reminders(p) : reminders} />}
             </div>
           </div>
         );
