@@ -9,6 +9,9 @@
 --
 -- Safe to run more than once.
 
+alter table public.appointments add column if not exists sold_on date;
+alter table public.appointment_updates add column if not exists closed_on date;
+
 do $mig$
 begin
   if to_regprocedure('public.update_appointment_status(bigint,text,text,numeric,jsonb,date)') is null then

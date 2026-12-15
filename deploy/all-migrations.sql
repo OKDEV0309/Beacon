@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-09: 247 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 248 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -35598,3 +35598,17 @@ create policy active_account_required on public.client_notices as restrictive fo
   using ((select public.app_user_id()) is not null) with check ((select public.app_user_id()) is not null);
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270521100000_update_closed_on_column.sql
+-- ==============================================================================================================
+
+-- The update's Date Closed column (Sean, Dec 2026: Sold Account with a date closed failed, "column "closed_on" of
+-- relation "appointment_updates" does not exist"). 20270513100000 put update_appointment_status() in place whole,
+-- writing appointment_updates.closed_on, but the column came from 20270502100000, which hadn't gone in on live.
+-- Here both of the sale-date columns, only where missing.
+--
+-- Safe to run more than once.
+
+alter table public.appointments add column if not exists sold_on date;
+alter table public.appointment_updates add column if not exists closed_on date;
