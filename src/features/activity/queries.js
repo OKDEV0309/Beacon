@@ -108,7 +108,9 @@ const actionLabel = (a) => ACTION_LABEL[a] ?? String(a ?? "").replace(/[._]+/g, 
  */
 async function loginKinds(supabase) {
   const read = (cols) => supabase.from("users").select(cols).limit(5000);
-  let res = await read("id, project_scope, company:companies!users_company_id_fkey(name)");
+  // Which of a client's logins kept to some projects are its Agents (20270522; before it, all of them).
+  let res = await read("id, project_scope, client_agent, company:companies!users_company_id_fkey(name)");
+  if (res.error) res = await read("id, project_scope, company:companies!users_company_id_fkey(name)");
   if (res.error) {
     console.error("[activity] logins without their projects:", res.error.message);
     res = await read("id, company:companies!users_company_id_fkey(name)");
@@ -116,7 +118,7 @@ async function loginKinds(supabase) {
   const out = new Map();
   for (const u of res.data ?? []) {
     const c = Array.isArray(u.company) ? u.company[0] : u.company;
-    out.set(u.id, { scope: u.project_scope ?? "all", client: c?.name ?? null });
+    out.set(u.id, { scope: u.project_scope ?? "all", agent: u.client_agent !== false, client: c?.name ?? null });
   }
   return out;
 }
@@ -131,7 +133,7 @@ export async function getActivitySummary() {
     const more = extra.get(r.user_id) ?? {};
     return {
       // A client's own login or one of its agents (kept to some of its projects), and which client (Nov 2026).
-      kind: r.role === "client" ? (more.scope === "only" ? "client_agent" : "client") : r.role,
+      kind: r.role === "client" ? (more.scope === "only" && more.agent ? "client_agent" : "client") : r.role,
       client: more.client ?? null,
       id: r.user_id,
       name,

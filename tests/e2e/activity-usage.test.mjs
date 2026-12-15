@@ -11,8 +11,8 @@ import { launchBrowser } from "../support/browser.mjs";
 
 const TAG = `AU-TEST ${Date.now()}`;
 const co = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Capital Ins`)}) returning id`));
-const user = (first, scope) => Number(sql(`insert into public.users (first_name, last_name, email, role, status, company_id, project_scope)
-  values (${lit(first)}, 'Zz', ${lit(`${first.toLowerCase()}.${Date.now()}@example.test`)}, 'client', 'active', ${co}, '${scope}') returning id`));
+const user = (first, scope) => Number(sql(`insert into public.users (first_name, last_name, email, role, status, company_id, project_scope, client_agent)
+  values (${lit(first)}, 'Zz', ${lit(`${first.toLowerCase()}.${Date.now()}@example.test`)}, 'client', 'active', ${co}, '${scope}', ${scope === "only"}) returning id`));
 const OWNER = user("Owner", "all");
 const PRODUCER = user("Producer", "only");
 const SEAN = Number(sql(`select id from public.users where email = 'sean@beacon.test'`));

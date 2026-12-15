@@ -408,6 +408,8 @@ export const schemas = {
     project_scope: [oneOf(["all", "only"], "Choose which projects they see")],
     // …those ticked (each a project_ids; checked against their client's when saved).
     project_ids: [],
+    // …and whether it's one of the client's Agents ("1") or the client's own login kept to some (Sean, Dec 2026).
+    client_agent: [],
     // How an account manager or agent is paid. The hourly range is the one in Settings, checked by the database.
     pay_model: [oneOf(PAY_MODEL_KEYS, "Choose how they are paid")],
     hourly_rate: [num({ min: 0, max: 1000 })],

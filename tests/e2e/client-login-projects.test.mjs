@@ -49,7 +49,7 @@ try {
   await admin.menuItem("Edit");
   await until(() => admin.ev(`!!document.querySelector('[data-project-scope-field]')`));
   check("a client login: a Client, all of the client's projects, to begin with",
-    await admin.ev(`document.querySelector('[data-role-select]')?.value === 'client' && !document.querySelector('[data-project-scope-field]')`));
+    await admin.ev(`document.querySelector('[data-role-select]')?.value === 'client' && document.querySelector('[data-client-scope="all"]')?.checked === true && !document.querySelector('[data-project-picks]')`));
   // An Agent (Sean, Nov 2026): one of the client's agents, kept to the projects ticked.
   await admin.fill("[data-role-select]", "client_agent");
   const offered = await until(() => admin.ev(`[...document.querySelectorAll('[data-project-picks] label')].map((l) => l.textContent.trim())`).then((x) => (x?.length ? x : null)));
@@ -73,8 +73,10 @@ try {
   check("…not another project's documents", now.docs === "0", JSON.stringify(now));
   const client = await (await browser.newContext({ as: "client@beacon.test" })).newPage({ width: 1400, height: 1000 });
   await client.go(`/project-info`, 6000);
-  const info = await until(() => client.text().then((t) => (t?.includes(`${TAG} Churches`) ? t : null)), { timeout: 15000 });
-  check("in the app: their project, not the other", Boolean(info?.includes(`${TAG} Churches`)) && !info.includes(`${TAG} Trucking`));
+  // Section names show in capitals: compared as words, whatever their case.
+  const lc = (x) => String(x).toLowerCase();
+  const info = await until(() => client.text().then((t) => (lc(t ?? "").includes(lc(`${TAG} Churches`)) ? lc(t) : null)), { timeout: 15000 });
+  check("in the app: their project, not the other", Boolean(info?.includes(lc(`${TAG} Churches`))) && !info.includes(lc(`${TAG} Trucking`)));
   let refused = "";
   try { asClient(`select public.mark_names(array[${L2}]::bigint[], 'deletion')`); } catch (e) { refused = String(e.stderr ?? e.message); }
   check("…and can't take another project's names off", /not on your lists/.test(refused), refused.slice(0, 160));
@@ -89,9 +91,39 @@ try {
   await admin.click("[role=dialog] button[type=submit]");
   const back = await until(() => sql(`select project_scope || '|' || (select count(*) from public.client_user_projects where user_id = ${CLIENT}) from public.users where id = ${CLIENT}`) === "all|0" || null, { timeout: 15000 });
   check("all of the client's projects again", Boolean(back) && sees().projects === `${P1},${P2}`, JSON.stringify(sees()));
+
+  // Sean, Dec 2026: "Can we have [Projects they see] come up when creating Client users too? … A lot of them only
+  // want to see the appt projects."
+  section("A Client kept to some of its projects");
+  await admin.go(`/users?q=${encodeURIComponent("client@beacon.test")}`, 5000);
+  await until(() => admin.ev(`!!document.querySelector('button[aria-label="Actions for ${NAME}"]')`));
+  await admin.pointer(`button[aria-label="Actions for ${NAME}"]`);
+  await sleep(300);
+  await admin.menuItem("Edit");
+  await until(() => admin.ev(`!!document.querySelector('[data-client-scope="only"]')`));
+  await admin.click('[data-client-scope="only"]');
+  await until(() => admin.ev(`!!document.querySelector('[data-project-picks]')`));
+  await admin.click(`[data-project-picks] input[value="${P2}"]`);
+  await admin.click("[role=dialog] button[type=submit]");
+  const kept = await until(() => {
+    const v = sql(`select project_scope || '|' || client_agent || '|' || coalesce((select string_agg(project_id::text, ',') from public.client_user_projects where user_id = ${CLIENT}), '') from public.users where id = ${CLIENT}`);
+    return v === `only|false|${P2}` ? v : null;
+  }, { timeout: 15000 });
+  check("saved: a Client (not an Agent), only the project ticked", Boolean(kept), `${kept} ${await admin.toasts()}`);
+  now = sees();
+  check("…sees only that project and its names", now.projects === String(P2) && now.leads === String(L2), JSON.stringify(now));
+  await admin.go(`/users?q=${encodeURIComponent("client@beacon.test")}`, 5000);
+  const row = await until(() => admin.ev(`document.querySelector('[data-project-scope="${CLIENT}"]')?.closest('td')?.innerText ?? null`));
+  check("…the Users list: Client, only 1 project", /client/i.test(row ?? "") && !/agent/i.test(row ?? "") && /Only 1 project/.test(row ?? ""), row);
+  await admin.pointer(`button[aria-label="Actions for ${NAME}"]`);
+  await sleep(300);
+  await admin.menuItem("Edit");
+  await until(() => admin.ev(`!!document.querySelector('[data-project-picks]')`));
+  check("…and on Edit: a Client, only the projects ticked, that one ticked",
+    await admin.ev(`document.querySelector('[data-role-select]')?.value === 'client' && document.querySelector('[data-client-scope="only"]')?.checked === true && document.querySelector('[data-project-picks] input[value="${P2}"]')?.checked === true && document.querySelector('[data-project-picks] input[value="${P1}"]')?.checked === false`));
 } finally {
   browser.close();
-  sql(`update public.users set company_id = ${before[0]}, project_scope = ${lit(before[1])}, phone = ${phoneBefore ? lit(phoneBefore) : "null"} where id = ${CLIENT}`);
+  sql(`update public.users set company_id = ${before[0]}, project_scope = ${lit(before[1])}, client_agent = false, phone = ${phoneBefore ? lit(phoneBefore) : "null"} where id = ${CLIENT}`);
   sql(`delete from public.client_user_projects where user_id = ${CLIENT}`);
   sql(`delete from public.documents where id = ${D2}`);
   sql(`delete from public.leads where id in (${L1}, ${L2})`);

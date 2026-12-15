@@ -34,10 +34,15 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
   // The role picked (Sean, Nov 2026: "Signature will never have agents"): Administrator, Account Manager, Client (a
   // client's own login: all its projects) or Agent (one of a client's agents: a Client login kept to the projects
   // ticked). An account still on the old staff Agent role keeps it until it is changed.
-  const choiceOf = (r, scope) => (r === "client" && scope === "only" ? "client_agent" : r || "manager");
-  const [choice, setChoice] = useState(choiceOf(user?.role, user?.project_scope));
+  // A Client may be kept to some projects too (Sean, Dec 2026: many only want the appointment projects): client_agent
+  // says which of the two a login kept to some is (before migration 20270522 it isn't there: an Agent, as it was).
+  const isAgent = (agent) => agent !== false && agent !== "0";
+  const choiceOf = (r, scope, agent) => (r === "client" && scope === "only" && isAgent(agent) ? "client_agent" : r || "manager");
+  const clientScopeOf = (r, scope, agent) => (r === "client" && scope === "only" && !isAgent(agent) ? "only" : "all");
+  const [choice, setChoice] = useState(choiceOf(user?.role, user?.project_scope, user?.client_agent));
+  const [clientScope, setClientScope] = useState(clientScopeOf(user?.role, user?.project_scope, user?.client_agent));
   const role = choice === "client_agent" ? "client" : choice;
-  const scope = choice === "client_agent" ? "only" : "all";
+  const scope = choice === "client_agent" ? "only" : choice === "client" ? clientScope : "all";
   const [payModel, setPayModel] = useState(pay?.model ?? "commission");
   // A new account: an emailed invitation, or a temporary password given to them.
   // Nothing emailed to begin with (Sean, Nov 2026: setting up clients' accounts before go-live, the
@@ -51,7 +56,8 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
   useEffect(() => {
     if (!open) return;
     setCompanyId(String(user?.company?.id ?? ""));
-    setChoice(choiceOf(user?.role, user?.project_scope));
+    setChoice(choiceOf(user?.role, user?.project_scope, user?.client_agent));
+    setClientScope(clientScopeOf(user?.role, user?.project_scope, user?.client_agent));
     setPicks(savedPicks);
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const [temp, setTemp] = useState("");
@@ -77,10 +83,12 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
   // the fields, so the form never shows hybrid fields under "Commission only".
   useEffect(() => {
     if (state === EMPTY) return;
-    setChoice(state?.values?.role ? choiceOf(state.values.role, state.values.project_scope) : choiceOf(user?.role, user?.project_scope));
+    const v = state?.values?.role ? [state.values.role, state.values.project_scope, state.values.client_agent] : [user?.role, user?.project_scope, user?.client_agent];
+    setChoice(choiceOf(...v));
+    setClientScope(clientScopeOf(...v));
     if (state?.values?.company_id !== undefined) setCompanyId(String(state.values.company_id ?? ""));
     setPayModel(state?.values?.pay_model || pay?.model || "commission");
-  }, [state, user?.role, user?.project_scope, pay?.model]);
+  }, [state, user?.role, user?.project_scope, user?.client_agent, pay?.model]);
 
   const { companies = [], projects = [] } = options ?? {};
   const theirProjects = projects.filter((p) => String(p.company_id) === companyId);
@@ -172,11 +180,12 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
 
             {/* Agents are always a client's (Sean, Nov 2026): Agent saves as a Client login kept to the projects ticked. */}
             <Field label="Role" required error={fe("role")}
-              hint={choice === "client" ? "The client's own login: every project the client is paying for, new ones too."
+              hint={choice === "client" ? "The client's own login: every project the client is paying for, or only those you tick below."
                 : choice === "client_agent" ? "One of a client's agents: only the projects you tick below."
                 : choice === "agent" ? "The old staff Agent role, no longer used: choose another." : undefined}>
               <input type="hidden" name="role" value={role} />
               <input type="hidden" name="project_scope" value={scope} />
+              <input type="hidden" name="client_agent" value={choice === "client_agent" ? "1" : "0"} />
               <Select value={choice} onChange={(e) => setChoice(e.target.value)} aria-invalid={invalid("role")} aria-label="Role" data-role-select>
                 <option value="admin">{ROLES.admin.label}</option>
                 <option value="manager">{ROLES.manager.label}</option>
@@ -253,10 +262,22 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
 
             {/* Which of the client's projects this login sees (Sean, Nov 2026): the client (the parent account)
                 all of them; a producer of theirs only the projects bought for them. */}
-            {choice === "client_agent" ? (
+            {choice === "client_agent" || choice === "client" ? (
               <fieldset className="space-y-2 rounded-lg border border-[var(--panel-border)] p-3 sm:col-span-2" data-project-scope-field>
                 <legend className="px-1 text-xs font-semibold">Projects they see</legend>
-                <p className="text-xs text-muted-foreground">Only the projects ticked. A new project of the client&apos;s isn&apos;t added until you tick it.</p>
+                {/* A Client (Sean, Dec 2026): all of them, or only those ticked (say, the appointment projects). */}
+                {choice === "client" ? (
+                  <div className="flex flex-col gap-1.5 text-sm" role="radiogroup" aria-label="Projects they see">
+                    {[["all", "All of the client's projects, new ones too"], ["only", "Only the projects ticked"]].map(([k, label]) => (
+                      <label key={k} className="flex items-center gap-2">
+                        <input type="radio" name="client_scope_choice" value={k} checked={clientScope === k} data-client-scope={k}
+                          onChange={() => setClientScope(k)} className="size-4 accent-[var(--primary)]" />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+                {scope === "only" ? <p className="text-xs text-muted-foreground">Only the projects ticked. A new project of the client&apos;s isn&apos;t added until you tick it.</p> : null}
                 {scope === "only" ? (
                   !companyId ? <p className="text-xs text-muted-foreground">Choose the client account first.</p>
                   : !theirProjects.length ? <p className="text-xs text-amber-600 dark:text-amber-400">This client has no projects yet.</p>

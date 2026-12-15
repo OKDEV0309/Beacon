@@ -1,5 +1,5 @@
 -- Lighthouse: every database migration, in order.
--- Built from supabase/migrations on 2026-12-09: 248 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 249 migration(s), oldest first, each as written.
 -- For a NEW, EMPTY database only. The early migrations create tables outright, so on a database that already
 -- has them (live does) this stops at the first one. For live, run deploy/pending-migrations.sql instead.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
@@ -35612,3 +35612,30 @@ notify pgrst, 'reload schema';
 
 alter table public.appointments add column if not exists sold_on date;
 alter table public.appointment_updates add column if not exists closed_on date;
+
+-- ==============================================================================================================
+-- 20270522100000_client_agent_flag.sql
+-- ==============================================================================================================
+
+-- A Client login kept to some of its client's projects (Sean, Dec 2026: "Can we have [Projects they see] come up when
+-- creating Client users too? … A lot of them only want to see the appt projects and don't bother with the lead
+-- projects"). Until now a login kept to some projects (project_scope 'only', 20270226100000) was always one of the
+-- client's Agents; a Client may now be kept to some too, so which of the two it is is kept here:
+--
+--   users.client_agent   true: one of the client's Agents; false: the client's own login (Client)
+--
+-- What each sees is still project_scope and the projects ticked, as before. When the column is added, the logins kept
+-- to some projects then are the Agents. Safe to run more than once.
+
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'users' and column_name = 'client_agent') then
+    alter table public.users add column client_agent boolean not null default false;
+    update public.users set client_agent = true where role = 'client' and project_scope = 'only';
+  end if;
+end $$;
+-- The users table grants its columns one by one.
+grant insert (client_agent), update (client_agent) on public.users to authenticated;
+
+notify pgrst, 'reload schema';

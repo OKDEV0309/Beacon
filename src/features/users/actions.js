@@ -100,6 +100,13 @@ export async function saveUser(prevState, formData) {
     delete payload.project_scope;
   }
 
+  // A Client kept to some projects (Sean, Dec 2026) and one of the client's Agents look the same to the database; which
+  // it is, kept from migration 20270522 on (before it, a login kept to some projects shows as an Agent, as it did).
+  if (payload.role === "client") {
+    const { error: noAgentFlag } = await supabase.from("users").select("client_agent").limit(1);
+    if (!noAgentFlag) payload.client_agent = s(formData, "client_agent") === "1";
+  }
+
   // An administrator's notifications: all, or only their own clients' (Sean, Dec 2026). Needs migration 20270330: until
   // it has run on a database, the account saves without it.
   if (payload.role === "admin" && formData.has("admin_notices_shown")) {

@@ -29,7 +29,8 @@ try {
   const sent = await until(() => admin.ev(`(() => { const f = document.querySelector('[role=dialog] form'); return f && document.querySelector('[data-project-scope-field]') ? [f.querySelector('input[name="role"]').value, f.querySelector('input[name="project_scope"]').value] : null; })()`));
   check("saved as the client's login kept to the projects ticked, with them to tick", JSON.stringify(sent) === JSON.stringify(["client", "only"]), JSON.stringify(sent));
   await admin.fill("[data-role-select]", "client");
-  check("a Client: all the client's projects, nothing to tick", Boolean(await until(() => admin.ev(`!document.querySelector('[data-project-scope-field]') && document.querySelector('[role=dialog] input[name="project_scope"]').value === 'all'`))));
+  // A Client sees all of them to begin with, or (Sean, Dec 2026) only those ticked.
+  check("a Client: all the client's projects to begin with, nothing to tick", Boolean(await until(() => admin.ev(`document.querySelector('[data-client-scope="all"]')?.checked === true && !document.querySelector('[data-project-picks]') && document.querySelector('[role=dialog] input[name="project_scope"]').value === 'all' && document.querySelector('[role=dialog] input[name="client_agent"]').value === '0'`))));
 
   section("An account on the old staff role");
   await admin.go(`/users?q=${encodeURIComponent("agent@beacon.test")}`, 5000);

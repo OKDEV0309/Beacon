@@ -52,7 +52,7 @@ export default async function ProfilePage() {
                 <h2 className="truncate text-xl font-semibold" data-profile-name>{name}</h2>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <ToneBadge tone={me.role === "admin" ? "amber" : me.role === "client" ? "violet" : "cyan"}>
-                    {me.role === "client" && me.project_scope === "only" ? "Agent" : ROLES[me.role]?.label ?? me.role}
+                    {me.role === "client" && me.project_scope === "only" && me.client_agent !== false ? "Agent" : ROLES[me.role]?.label ?? me.role}
                   </ToneBadge>
                   {me.salesRep ? <ToneBadge tone="emerald">Sales Rep</ToneBadge> : null}
                   {twoFactor.enabled ? <ToneBadge tone="emerald">Two-factor on</ToneBadge> : <ToneBadge tone="slate">Two-factor off</ToneBadge>}
