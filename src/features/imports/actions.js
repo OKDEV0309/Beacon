@@ -552,6 +552,17 @@ export async function importLeadsCsv(prevState, formData) {
           appt_create_date: setAt,
           // Set by whom the old system says; else by whoever developed the lead.
           user_id: whoIs(source.history?.set_by) ?? (source.history?.set_by ? null : staffId(source.history?.developed_by ?? "")),
+          // How it went, as the list says (Sean, Dec 2026: an exported list's Update Status, premiums and days, back in).
+          ...(source.update ? (() => {
+            const u = source.update;
+            const sold = u.client_result === "sold";
+            return {
+              client_result: u.client_result,
+              client_result_at: dayAt(u.client_result_at ?? (sold ? u.sold_on : null)) ?? now,
+              ...(u.quoted_premium != null ? { quoted_premium: u.quoted_premium } : {}),
+              ...(sold ? { written_premium: u.written_premium ?? null, sold_on: u.sold_on ?? u.client_result_at ?? null } : {}),
+            };
+          })() : {}),
         });
       }
     });

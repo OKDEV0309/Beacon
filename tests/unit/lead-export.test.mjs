@@ -63,7 +63,26 @@ is("…its coverage", Object.fromEntries(Object.keys(insurance).filter((k) => in
 check("…and no policy it did not have", Object.keys(got.insurance).every((k) => insurance[k] != null));
 is("…its appointment", got.appointment, { appt_date: "2026-10-20", appt_time: "10:00 AM" });
 is("…its internal notes, the leading dash and all", got.notes, { internal_notes: row.note });
-is("…and a bare lead as a bare lead", back.rows[1], { lead: { company_name: "Bare Co" }, insurance: null, notes: null, history: null, appointment: null, status: back.rows[1].status, contacts: 0, row: 2 });
+is("…and a bare lead as a bare lead", back.rows[1], { lead: { company_name: "Bare Co" }, insurance: null, notes: null, history: null, appointment: null, update: null, status: back.rows[1].status, contacts: 0, row: 2 });
+
+// How its appointment went (Sean, Dec 2026: "no way of knowing this was a sale by just pulling up the record"): out
+// with the list as Update Status, the premiums and the days, and back in on its appointment.
+{
+  const sold = exportCells({ lead: { company_name: "Affiliated Laundries" }, timeZone: "America/Phoenix",
+    appointment: { appt_date: "2021-03-09", appt_time: "11:00 AM", client_result: "sold", client_result_at: "2026-12-15T04:41:00Z", quoted_premium: 2000, written_premium: 1805, sold_on: "2021-06-08" } });
+  const col = (h) => sold[EXPORT_HEADERS.indexOf(h)];
+  is("a sale's update, out with the list", ["Update Status", "Potential Premium", "Written Premium", "Date Closed", "Date Updated"].map(col),
+    ["Sold Account", "2000.00", "1805.00", "6/8/2021", "12/14/2026"]);
+  const quoting = exportCells({ lead: { company_name: "Q Co" }, appointment: { appt_date: "2026-12-01", client_result: "valid_quoting", quoted_premium: 900, written_premium: 50, sold_on: "2026-12-02" } });
+  check("…quoting: its potential premium, no written one or date closed", [quoting[EXPORT_HEADERS.indexOf("Potential Premium")], quoting[EXPORT_HEADERS.indexOf("Written Premium")], quoting[EXPORT_HEADERS.indexOf("Date Closed")]].join("|") === "900.00||");
+  const back = rowsToImport(parseCsv(`${csvLine(EXPORT_HEADERS)}\r\n${csvLine(sold)}\r\n`)).rows[0];
+  is("…and back in, on its appointment", back.update, { client_result: "sold", quoted_premium: 2000, written_premium: 1805, sold_on: "2021-06-08", client_result_at: "2026-12-14" });
+  const noDate = rowsToImport(parseCsv("Company,Update Status,Written Premium\r\nNo Appt Co,Sold Account,100\r\n")).rows[0];
+  check("…only with an appointment date (no booking, no update)", noDate.update === null && noDate.appointment === null);
+  const said = (s) => rowsToImport(parseCsv(`Company,Appointment Date,Update Status\r\nA,1/2/2026,${s}\r\n`)).rows[0].update?.client_result ?? null;
+  is("…its status however written; one it isn't, left off", ["Sold", "valid-quoting", "Quoted-Not Sold", "Please Reschedule", "Maybe"].map(said),
+    ["sold", "valid_quoting", "quoted_not_sold", "reschedule", null]);
+}
 
 const appts = [{ id: 1, appt_create_date: "2026-10-01T10:00:00Z", invalid_at: null }, { id: 2, appt_create_date: "2026-10-05T10:00:00Z", invalid_at: "2026-10-06T10:00:00Z" },
   { id: 3, appt_create_date: "2026-10-03T10:00:00Z", invalid_at: null }, { id: 4, appt_create_date: "2026-10-03T10:00:00Z", invalid_at: null }];

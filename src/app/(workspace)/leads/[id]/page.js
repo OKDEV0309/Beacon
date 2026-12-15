@@ -257,8 +257,9 @@ export default async function LeadSheet({ params, searchParams }) {
       (staff || client) && r.project?.id
         ? getProjectCalendar({ projectId: r.project.id, from: monthGrid(monthStart(today))[0], to: monthGrid(addMonths(monthStart(today), 2))[41] })
         : null,
-      // Its appointments with how each went (a client's Call Result, and the update to make).
-      client ? getLeadAppointments(lead.id) : [],
+      // Its appointments with how each went (a client's Call Result, and the update to make); administrators' and
+      // managers' too, for the Appointment Update on the record (Sean, Dec 2026).
+      client || seesInternal ? getLeadAppointments(lead.id) : [],
       // Every update made to them: administrators and managers, and the client's own people (Sean, Oct 2026).
       seesInternal || client ? getLeadAppointmentUpdates(lead.id) : [],
       // Its calls on the Lighthouse phone and its texts (Nov 2026): the staff's Conversation tab. A client's people's
@@ -737,6 +738,44 @@ export default async function LeadSheet({ params, searchParams }) {
           <div className="space-y-4 lg:col-span-2 xl:col-span-1" data-side-column>
             {hold?.status === "failed" ? <HoldNotice hold={hold} /> : null}
             {client ? reminder : null}
+            {seesInternal && latestAppt ? (
+              // How its appointment went, on the record itself (Sean, Dec 2026: "This one was just updated as a sale from
+              // my client - there's no way of knowing this was a sale by just pulling up the record").
+              <Card className="overflow-hidden" data-lead-appt-update>
+                <div className="border-b border-[var(--panel-border)] px-4 py-2 text-[0.66rem] font-bold uppercase tracking-[0.14em] text-muted-foreground">Appointment Update</div>
+                <div className="space-y-2 px-4 py-3 text-sm">
+                  <Fact label="Update status">
+                    <span className="inline-flex items-center gap-1.5 font-semibold" data-lead-update={latestAppt.update}>
+                      <span aria-hidden className="size-2 rounded-full" style={{ background: statusColor(latestAppt.update) }} />{latestAppt.updateLabel}
+                    </span>
+                  </Fact>
+                  <Fact label="Appointment">
+                    <span className="tabular-nums">{mediumDate(latestAppt.date)}{latestAppt.apptTime ? ` · ${latestAppt.apptTime}` : ""}</span>
+                  </Fact>
+                  {latestAppt.potential != null ? <Fact label="Potential premium"><span className="tabular-nums" data-lead-update-potential>{money(latestAppt.potential)}</span></Fact> : null}
+                  {latestAppt.update === "sold" ? (
+                    <>
+                      <Fact label="Written premium"><span className="tabular-nums font-semibold text-emerald-500" data-lead-update-written>{money(latestAppt.total)}</span></Fact>
+                      {latestAppt.soldLines?.length ? (
+                        <p className="text-xs text-muted-foreground" data-lead-update-lines>
+                          {latestAppt.soldLines.map((l) => [lineLabel(l.line), money(l.premium), l.carrier].filter(Boolean).join(" ")).join(" · ")}
+                        </p>
+                      ) : null}
+                      {latestAppt.soldOn ? <Fact label="Date closed"><span className="tabular-nums" data-lead-update-closed>{mediumDate(latestAppt.soldOn)}</span></Fact> : null}
+                    </>
+                  ) : null}
+                  {latestAppt.updateAt ? (
+                    <Fact label="Updated">
+                      <span className="tabular-nums" data-lead-update-at>
+                        {new Date(latestAppt.updateAt).toLocaleDateString("en-US", { timeZone: tz || "America/Phoenix", month: "short", day: "numeric", year: "numeric" })}
+                        {latestAppt.updateBy ? ` · ${latestAppt.updateBy}` : ""}
+                      </span>
+                    </Fact>
+                  ) : null}
+                  {admin ? <UpdateStatus appt={{ ...latestAppt, co: lead.co }} carriers={carriers} /> : null}
+                </div>
+              </Card>
+            ) : null}
             {staff && calendar ? <ProjectCalendar projectId={r.project.id} initial={calendar} today={today} leadLinks /> : null}
             {staff && r.projectType && r.stage !== (r.projectType === "APPT" ? "appt" : "dbdev") ? (
               // The name and its project disagree (the project's type was changed after the name was

@@ -27,7 +27,7 @@ export const LEAD_COLUMNS = `id, company_name, contact_name, contact_title, phon
     health_xdate, health_carrier, dental_xdate, dental_provider, vision_xdate, vision_provider, prof_liab_xdate, prof_liab_carrier,
     do_xdate, do_carrier, eo_xdate, eo_carrier, personal_lines_xdate, personal_lines_carrier),
   note:lead_notes(notes),
-  appointments(id, appt_date, appt_time, appt_create_date, invalid_at)`;
+  appointments(id, appt_date, appt_time, appt_create_date, invalid_at, client_result, client_result_at, quoted_premium, written_premium, sold_on)`;
 
 /**
  * The CSV's response. `db` reads the leads (and the SIC codes); `which(query)` narrows the leads read; `campaign`: the

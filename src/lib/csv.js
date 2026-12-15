@@ -1,5 +1,7 @@
 // CSV parsing and column mapping for the lead importer (legacy Imports module).
 
+import { UPDATE_STATUSES } from "./appointment-updates.js";
+
 /** Minimal RFC-4180 parser — handles quoted fields, embedded commas and newlines. */
 export function parseCsv(input) {
   // Excel writes a byte-order mark; left in place it corrupts the first header.
@@ -211,6 +213,10 @@ export const TEMPLATE_HEADERS = [
   // When the lead was developed and its appointment set (Sean, Dec 2026: the old template's QA_DATE_DBDV and
   // QA_DATE_APPT, which the new one had no columns for, so a reload lost them).
   "Lead Developed Date", "Appt Set Date",
+  // How the appointment went, as the client updated it (Sean, Dec 2026: "there's no way of knowing this was a sale by
+  // just pulling up the record… what if the leads would have fields for Update Status, Premium, Date Updated?"): kept
+  // on its appointment, out with the list and back in with it.
+  "Update Status", "Potential Premium", "Written Premium", "Date Closed", "Date Updated",
   "Notes", "Internal Notes",
 ];
 
@@ -254,6 +260,33 @@ export const INSURANCE_ALIASES = {
 export const APPOINTMENT_ALIASES = {
   appointmentdate: "appt_date", apptdate: "appt_date",
   appointmenttime: "appt_time", appttime: "appt_time",
+};
+
+/**
+ * How a booked appointment went, as its client updated it (Sean, Dec 2026): its Update Status, the premium (potential
+ * while quoting, written once sold), the day it closed and the day it was updated. Kept on the appointment, so only
+ * with an Appointment Date.
+ */
+export const UPDATE_ALIASES = {
+  updatestatus: "client_result", apptupdatestatus: "client_result", appointmentupdatestatus: "client_result", clientresult: "client_result",
+  potentialpremium: "quoted_premium", quotedpremium: "quoted_premium",
+  writtenpremium: "written_premium", totalpremium: "written_premium", soldpremium: "written_premium",
+  dateclosed: "sold_on", closedate: "sold_on", closeddate: "sold_on", solddate: "sold_on", soldon: "sold_on",
+  dateupdated: "client_result_at", updatedate: "client_result_at", updatedon: "client_result_at", statusupdatedate: "client_result_at", lastupdated: "client_result_at",
+};
+
+/** An Update Status as written ("Sold Account", "sold", "Valid - Quoting"): its key, or null for one it isn't. */
+export function updateStatusKey(value) {
+  const n = String(value ?? "").toLowerCase().replace(/[^a-z]/g, "");
+  if (!n) return null;
+  const hit = UPDATE_STATUSES.find(([key, label]) => key.replace(/_/g, "") === n || label.toLowerCase().replace(/[^a-z]/g, "") === n);
+  return hit ? hit[0] : n === "sold" ? "sold" : null;
+}
+
+/** An amount as written ("$1,805.00"): a number, or null. */
+const amountOf = (value) => {
+  const s = String(value ?? "").replace(/[$,\s]/g, "");
+  return /^\d{1,9}(\.\d{1,2})?$/.test(s) ? Number(s) : null;
 };
 
 /**
@@ -444,6 +477,7 @@ export function mapAllHeaders(headerRow, aliases = {}) {
     if (COLUMN_ALIASES[key]) return { table: "lead", column: COLUMN_ALIASES[key] };
     if (INSURANCE_ALIASES[key]) return { table: "insurance", column: INSURANCE_ALIASES[key] };
     if (APPOINTMENT_ALIASES[key]) return { table: "appointment", column: APPOINTMENT_ALIASES[key] };
+    if (UPDATE_ALIASES[key]) return { table: "update", column: UPDATE_ALIASES[key] };
     if (NAME_PART_ALIASES[key]) return { table: "name", column: NAME_PART_ALIASES[key] };
     if (HISTORY_ALIASES[key]) return { table: "history", column: HISTORY_ALIASES[key] };
     return null;
@@ -686,6 +720,7 @@ export function rowsToImport(csvRows, aliases = {}) {
     const parts = {};
     const history = {};
     const custom = {};
+    const update = {};
 
     resolved.forEach((target, i) => {
       if (!target) return;
@@ -702,6 +737,14 @@ export function rowsToImport(csvRows, aliases = {}) {
       if (target.table === "name") {
         const v = cleanValue(target.column, value);
         if (v !== null) parts[target.column] = v;
+        return;
+      }
+      // How its appointment went (Sean, Dec 2026): a status, amounts and days.
+      if (target.table === "update") {
+        const v = target.column === "client_result" ? updateStatusKey(value)
+          : target.column.endsWith("_premium") ? amountOf(value)
+          : parseDate(value);
+        if (v !== null) update[target.column] = v;
         return;
       }
 
@@ -804,6 +847,8 @@ export function rowsToImport(csvRows, aliases = {}) {
       history: Object.keys(history).length ? history : null,
       // A time with no date is not a booking.
       appointment: appointment.appt_date ? appointment : null,
+      // …and how it went: only with a status, and only for a booking.
+      update: appointment.appt_date && update.client_result ? update : null,
       status: statusFromCallResults(lead.call_result_dbdv, lead.call_result_appt),
       // The people the row names: which of several records of one business to keep (dedupe.js).
       contacts: new Set([lead.contact_name, lead.contact2_name, lead.decision_maker, other].filter(Boolean).map((v) => v.toLowerCase())).size,

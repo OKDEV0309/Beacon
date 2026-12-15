@@ -7,12 +7,16 @@
 
 import { TEMPLATE_HEADERS } from "./csv.js";
 import { AUTO_TYPES, xmodText } from "./business.js";
+import { statusLabel } from "./appointment-updates.js";
 
 /** A date (YYYY-MM-DD…) as the lists write it: 8/17/2026. Blank for none. */
 const usDate = (d) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d ?? ""));
   return m ? `${Number(m[2])}/${Number(m[3])}/${m[1]}` : "";
 };
+
+/** An amount as a plain number with its cents (1805.00), the import's way. Blank for none. */
+const amount = (n) => (n == null || n === "" ? "" : Number(n).toFixed(2));
 
 /** A moment (an ISO timestamp) as the day it was where the business is: 12/3/2026. Blank for none. */
 const usDay = (at, timeZone) => {
@@ -125,6 +129,12 @@ const TEMPLATE_VALUES = {
   // (The QA dates are days, kept as midnight UTC: read as written, not moved to the business's clock.)
   "Lead Developed Date": (r) => (r.lead.promoted_at ? usDay(r.lead.promoted_at, r.timeZone) : usDate(r.lead.qa_date_dbdv)),
   "Appt Set Date": (r) => (r.appointment?.appt_create_date ? usDay(r.appointment.appt_create_date, r.timeZone) : usDate(r.lead.qa_date_appt)),
+  // How its appointment went, as the client updated it (Sean, Dec 2026), read back by the import.
+  "Update Status": (r) => (r.appointment?.client_result ? statusLabel(r.appointment.client_result) : ""),
+  "Potential Premium": (r) => amount(r.appointment?.quoted_premium),
+  "Written Premium": (r) => (r.appointment?.client_result === "sold" ? amount(r.appointment?.written_premium) : ""),
+  "Date Closed": (r) => (r.appointment?.client_result === "sold" ? usDate(r.appointment?.sold_on) : ""),
+  "Date Updated": (r) => usDay(r.appointment?.client_result ? r.appointment.client_result_at : null, r.timeZone),
   "Notes": (r) => r.lead.client_note,
   "Internal Notes": (r) => r.note,
 };
