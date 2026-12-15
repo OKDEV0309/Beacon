@@ -57,6 +57,15 @@ try {
   check("only their team: the agent on their project and Mike, their Sales Rep", JSON.stringify([...new Set(shown)].sort()) === JSON.stringify([AGENT, MIKE].sort()), JSON.stringify(shown));
   check("…not Sean (not on their projects) nor the administrator, and no \"rest of the team\"", !shown.includes(SEAN) && !shown.includes(ADMIN) && !(await client.ev("!!document.querySelector('[data-team-group=rest]')")));
   check("…Mike says Sales Rep", /Sales Rep/.test(await card(client, MIKE)), await card(client, MIKE));
+  // "On a call" in place of "With a photo" (Dec 2026): only those on the phones now.
+  check("an \"On a call\" filter, and no \"With a photo\"", Boolean(await client.ev("!!document.querySelector('[data-team-on-call]') && !document.querySelector('[data-team-photos]')")));
+  await client.click("[data-team-on-call]");
+  await when(client, `!document.querySelector('[data-team-member="${MIKE}"]')`);
+  const onCall = await client.ev("[...document.querySelectorAll('[data-team-member]')].map((e) => [Number(e.dataset.teamMember), e.dataset.status])");
+  check("…ticked: only the agent on the phones", JSON.stringify([...new Set(onCall.map(([id]) => id))]) === JSON.stringify([AGENT]) && onCall.every(([, s]) => s === "calling"), JSON.stringify(onCall));
+  await client.click("[data-team-on-call]");
+  await when(client, `!!document.querySelector('[data-team-member="${MIKE}"]')`);
+  check("…unticked: everyone back", true);
   // The Spotlight on their own projects (Sean, Nov 2026): not a manager's week across every client.
   const spot = await client.ev("Object.fromEntries([...document.querySelectorAll('[data-spotlight]')].map((e) => [e.dataset.spotlight, e.innerText.replace(/\\s+/g, ' ')]))");
   check("the week's spotlight, on their projects: their agent's appointments, not Sean's three for another client",

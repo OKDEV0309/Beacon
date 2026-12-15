@@ -60,20 +60,20 @@ function workLine(m, client) {
  * do, whether they are on the phones now, their thank-yous, and for a client
  * what they did for it), a profile to open from each, a message, a
  * thank-you, and on someone's birthday a gift. Filtered by what people do,
- * by name and by those with a photo.
+ * by name and by those on a call now.
  *
  *   groups     [{ key, label, people }]: a client's own people first
  *   me         { id, role }
  */
 export default function TeamGrid({ groups, me, spotlight, spotlightOn, today, timeZone }) {
   const [q, setQ] = useState("");
-  const [photos, setPhotos] = useState(false);
+  const [onCall, setOnCall] = useState(false);
   const [filter, setFilter] = useState("all");
   const [open, setOpen] = useState(null); // { kind: "profile" | "message" | "thanks" | "gift", member }
   const client = me.role === "client";
   const filters = client ? CLIENT_TEAM_FILTERS : TEAM_FILTERS;
   const test = filters.find(([k]) => k === filter)?.[2] ?? (() => true);
-  const match = (m) => (!q.trim() || m.name.toLowerCase().includes(q.trim().toLowerCase())) && (!photos || m.photo) && test(m);
+  const match = (m) => (!q.trim() || m.name.toLowerCase().includes(q.trim().toLowerCase())) && (!onCall || m.status === "calling") && test(m);
   const shown = groups.map((g) => ({ ...g, people: g.people.filter(match) }));
   const none = shown.every((g) => g.people.length === 0);
   const everyone = groups.flatMap((g) => g.people);
@@ -145,8 +145,8 @@ export default function TeamGrid({ groups, me, spotlight, spotlightOn, today, ti
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find someone by name…" className="pl-8" aria-label="Find someone by name" data-team-search />
         </div>
         <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={photos} onChange={(e) => setPhotos(e.target.checked)} className="size-4 accent-[var(--primary)]" data-team-photos />
-          With a photo
+          <input type="checkbox" checked={onCall} onChange={(e) => setOnCall(e.target.checked)} className="size-4 accent-[var(--primary)]" data-team-on-call />
+          On a call
         </label>
       </div>
 
@@ -202,7 +202,7 @@ export default function TeamGrid({ groups, me, spotlight, spotlightOn, today, ti
           </ul>
         </section>
       ) : null))}
-      {none ? <p className="py-10 text-center text-sm text-muted-foreground">Nobody matches that.</p> : null}
+      {none ? <p className="py-10 text-center text-sm text-muted-foreground">{onCall && !q.trim() ? "Nobody is on a call right now." : "Nobody matches that."}</p> : null}
 
       {open?.kind === "profile" ? (
         <Profile member={open.member} client={client} today={today} timeZone={timeZone} onClose={() => close("profile")(false)}
