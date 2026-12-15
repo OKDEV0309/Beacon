@@ -158,10 +158,19 @@ function sheetSections(s, { forCalendar = false } = {}) {
  *   files: [{ name, about, href }],   (policy files kept with the lead)
  *   logo: url | null }   (the business's logo, at the top as on its old sheets)
  */
+// The sheet's sections as rows of a mail table (inline styles, as mail programs need): the sheet's and the update email's.
+function sectionsHtml(shown) {
+  const td = "padding:6px 10px;border-top:1px solid #e5e7eb;font-size:14px;vertical-align:top;";
+  return shown.map(([title, pairs]) => `<tr><td style="padding:14px 10px 4px;">
+<div style="font-size:11px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:#6b7280;padding:0 10px 6px;">${esc(title)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+${pairs.map(([k, v]) => `<tr><td style="${td}width:34%;color:#6b7280;">${esc(k)}</td><td style="${td}white-space:pre-line;">${cellHtml(v)}</td></tr>`).join("\n")}
+</table></td></tr>`).join("\n");
+}
+
 export function renderLeadSheet(s) {
   const shown = sheetSections(s);
 
-  const td = "padding:6px 10px;border-top:1px solid #e5e7eb;font-size:14px;vertical-align:top;";
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f5f7fa;font-family:Arial,Helvetica,sans-serif;color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;">
 <tr><td style="padding:18px 20px;border-bottom:3px solid #0891b2;">
@@ -170,11 +179,7 @@ ${logoHtml(s.logo)}<div style="font-size:12px;letter-spacing:.12em;text-transfor
 <div style="font-size:14px;color:#0e7490;margin-top:2px;">${esc(s.result)}</div>
 ${bannerOf(s) ? `<div data-notice style="display:inline-block;margin-top:10px;padding:4px 10px;border-radius:4px;font-size:13px;font-weight:bold;letter-spacing:.08em;color:#ffffff;background:${s.banner ? "#0e7490" : NOTICE_COLOR[s.notice] ?? "#047857"};">${esc(bannerOf(s))}</div>` : ""}
 </td></tr>
-${shown.map(([title, pairs]) => `<tr><td style="padding:14px 10px 4px;">
-<div style="font-size:11px;font-weight:bold;letter-spacing:.12em;text-transform:uppercase;color:#6b7280;padding:0 10px 6px;">${esc(title)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-${pairs.map(([k, v]) => `<tr><td style="${td}width:34%;color:#6b7280;">${esc(k)}</td><td style="${td}white-space:pre-line;">${cellHtml(v)}</td></tr>`).join("\n")}
-</table></td></tr>`).join("\n")}
+${sectionsHtml(shown)}
 <tr><td style="padding:14px 20px;font-size:12px;color:#9ca3af;">Sent by Lighthouse CRM</td></tr>
 </table></body></html>`;
 
@@ -208,5 +213,86 @@ ${logoHtml(s.logo)}<p style="font-size:15px;margin:0 0 6px;"><b>${esc(s.result)}
 <p style="font-size:12px;color:#9ca3af;margin:0;">The link works for ${days} days. Sent by Lighthouse CRM.</p>
 </body></html>`;
   const text = `${s.result}: ${s.company}\n${[s.client, s.project].filter(Boolean).join(" · ")}\n\nView the lead sheet: ${url}\n(The link works for ${days} days.)`;
+  return { html, text };
+}
+
+// Each update status's colour on a white page, and the light wash behind it (Sean, Dec 2026: the update emails).
+const UPDATE_TONES = {
+  sold: ["#047857", "#ecfdf5"], valid: ["#0e7490", "#ecfeff"], valid_quoting: ["#1d4ed8", "#eff6ff"],
+  valid_not_quoting: ["#6d28d9", "#f5f3ff"], quoted_not_sold: ["#be185d", "#fdf2f8"], invalid: ["#be123c", "#fff1f2"],
+  reschedule: ["#b45309", "#fffbeb"], no_status: ["#b45309", "#fffbeb"], pending_appointment: ["#4b5563", "#f3f4f6"],
+  valid_not_updated: ["#0e7490", "#ecfeff"],
+};
+const usd = (n) => (n == null || n === "" ? null
+  : `$${Number(n).toLocaleString("en-US", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`);
+
+/**
+ * An appointment update, as an email to the administrators and the manager who set it (Sean, Dec 2026: "can you set it
+ * up to show the lead info like the appt emails do instead of the open the lead link?"): what the client said at the
+ * top (the status, by whom and when, the premiums and policy lines, the date closed, their note), then the lead sheet
+ * itself, and a link to the lead last.
+ *
+ * `u`: { status, label, previous (its label) | null, by, at (as words), appointment (as words) | null,
+ *   potential, total, lines: [{ label, premium, carrier }], closedOn (as words) | null, note, company }
+ * `s`: the lead sheet (loadLeadSheet), or null when the lead is gone: the update alone then.
+ */
+export function renderUpdateEmail(u, s, url) {
+  const [tone, wash] = UPDATE_TONES[u.status] ?? ["#0e7490", "#ecfeff"];
+  const company = s?.company ?? u.company ?? "An appointment";
+  const sold = u.status === "sold";
+  const facts = [
+    ["Appointment", u.appointment],
+    ["Was", u.previous],
+    ["Potential premium", usd(u.potential)],
+    ["Date closed", sold ? u.closedOn : null],
+  ].filter(([, v]) => v);
+  const lines = sold ? (u.lines ?? []).filter((l) => l.premium != null) : [];
+  const td = "padding:7px 0;border-top:1px solid #e9edf2;font-size:14px;vertical-align:top;";
+  const who = [u.by ? `Updated by ${u.by}` : "Updated", u.at].filter(Boolean).join(" · ");
+  const html = `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#eef2f6;font-family:Arial,Helvetica,sans-serif;color:#111827;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:680px;margin:0 auto;background:#ffffff;border:1px solid #e3e8ee;border-radius:12px;overflow:hidden;">
+<tr><td style="padding:20px 24px 18px;border-top:4px solid ${tone};">
+${logoHtml(s?.logo)}<div style="font-size:11px;font-weight:bold;letter-spacing:.16em;text-transform:uppercase;color:#6b7280;">Appointment update</div>
+<div style="font-size:22px;font-weight:bold;margin-top:6px;line-height:1.25;">${esc(company)}</div>
+${s ? `<div style="font-size:14px;color:#4b5563;margin-top:4px;">${esc([s.client, s.project].filter(Boolean).join(" · "))}</div>` : ""}
+</td></tr>
+<tr><td style="padding:20px 24px;background:${wash};border-top:1px solid #e9edf2;border-bottom:1px solid #e9edf2;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td style="vertical-align:middle;">
+<span data-update-status style="display:inline-block;padding:6px 14px;border-radius:999px;background:${tone};color:#ffffff;font-size:14px;font-weight:bold;letter-spacing:.02em;">${esc(u.label)}</span>
+<div style="font-size:13px;color:#4b5563;margin-top:10px;">${esc(who)}</div>
+</td>
+${sold && u.total != null ? `<td align="right" style="vertical-align:middle;white-space:nowrap;padding-left:12px;">
+<div style="font-size:11px;font-weight:bold;letter-spacing:.14em;text-transform:uppercase;color:${tone};">Written premium</div>
+<div data-update-total style="font-size:28px;font-weight:bold;color:${tone};margin-top:2px;">${esc(usd(u.total))}</div>
+</td>` : ""}
+</tr></table>
+${facts.length || lines.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;">
+${facts.map(([k, v]) => `<tr><td style="${td}width:34%;color:#6b7280;">${esc(k)}</td><td style="${td}">${esc(v)}</td></tr>`).join("\n")}
+${lines.map((l) => `<tr><td style="${td}width:34%;color:#6b7280;">${esc(l.label)}</td><td style="${td}"><b>${esc(usd(l.premium))}</b>${l.carrier ? ` <span style="color:#6b7280;">· ${esc(l.carrier)}</span>` : ""}</td></tr>`).join("\n")}
+</table>` : ""}
+${u.note ? `<div data-update-note style="margin-top:14px;padding:12px 14px;background:#ffffff;border-left:4px solid ${tone};border-radius:6px;font-size:14px;line-height:1.5;white-space:pre-line;">${esc(u.note)}</div>` : ""}
+</td></tr>
+${s ? `<tr><td style="padding:18px 24px 0;"><div style="font-size:11px;font-weight:bold;letter-spacing:.16em;text-transform:uppercase;color:#0e7490;">The lead</div></td></tr>
+${sectionsHtml(sheetSections(s))}` : ""}
+<tr><td style="padding:18px 24px 22px;">
+${url ? `<a href="${esc(url)}" style="display:inline-block;background:#0891b2;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:14px;font-weight:bold;">Open in Lighthouse</a>` : ""}
+<div style="font-size:12px;color:#9ca3af;margin-top:12px;">Sent by Lighthouse CRM</div>
+</td></tr>
+</table></body></html>`;
+
+  const text = [
+    `APPOINTMENT UPDATE: ${company}`,
+    ...(s ? [[s.client, s.project].filter(Boolean).join(" · ")] : []),
+    "",
+    u.label.toUpperCase(),
+    who,
+    ...(sold && u.total != null ? [`Written premium: ${usd(u.total)}`] : []),
+    ...facts.map(([k, v]) => `${k}: ${v}`),
+    ...lines.map((l) => `${l.label}: ${usd(l.premium)}${l.carrier ? ` · ${l.carrier}` : ""}`),
+    ...(u.note ? ["", u.note] : []),
+    ...(s ? sheetSections(s).flatMap(([title, pairs]) => ["", title.toUpperCase(), ...pairs.map(([k, v]) => `${k}: ${cellText(v)}`)]) : []),
+    ...(url ? ["", `Open in Lighthouse: ${url}`] : []),
+  ].join("\n");
   return { html, text };
 }

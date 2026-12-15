@@ -101,9 +101,16 @@ try {
   const note = sql(`select note from public.appointment_updates where appointment_id = ${A1} order by id desc limit 1`);
   check("…its note kept, stamped with the day and their name", note.includes("need loss runs") && note.length > `${TAG} Quoting GL and WC, need loss runs`.length, note);
   // The body (quoted-printable: soft line breaks joined); the subject is encoded for its "·".
-  const updateMail = (to) => mail.messages.find((m) => m.to.some((t) => t.includes(to)) && /Potential premium \$25,000/.test(String(m.raw ?? "").replace(/=\r?\n/g, "")));
+  const body = (m) => String(m?.raw ?? "").replace(/=\r?\n/g, "").replace(/=3D/g, "=");
+  const updateMail = (to) => mail.messages.find((m) => m.to.some((t) => t.includes(to)) && /Potential premium:? \$25,000/.test(body(m)));
   check("…and emailed: the administrators and the manager who set it", Boolean(await until(() => (updateMail("admin@beacon.test") && updateMail("sean@beacon.test")) || null, { timeout: 15000 })),
     JSON.stringify(mail.messages.map((m) => m.to)));
+  // Sean (Dec 2026): "show the lead info like the appt emails do instead of the open the lead link".
+  const sheetMail = body(updateMail("admin@beacon.test"));
+  check("…the update on top, then the lead itself, as the appointment emails have it",
+    /data-update-status/.test(sheetMail) && sheetMail.includes("Valid-Quoting") && /THE LEAD/.test(sheetMail.toUpperCase())
+      && /CLIENT INFORMATION/.test(sheetMail.toUpperCase()) && /PROSPECT/.test(sheetMail.toUpperCase()) && sheetMail.includes("Open in Lighthouse"),
+    sheetMail.slice(0, 300));
   check("…the administrators and the manager who set it are told", sql(`select count(distinct user_id) from public.notifications where link = '/leads/${L1}?tab=updates' and title like 'Appointment update: Valid-Quoting%' and user_id in (${ADMIN}, ${SEAN})`) === "2");
   // Sean (Dec 2026): the client after the business, "so we know who it's for".
   const subject = sql(`select title from public.notifications where link = '/leads/${L1}?tab=updates' and title like 'Appointment update: Valid-Quoting%' limit 1`);
