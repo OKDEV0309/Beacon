@@ -86,9 +86,11 @@ function lazy(read) {
   let p;
   return () => {
     if (!p) {
-      p = Promise.resolve().then(read);
-      // A read two sections share, one of them failing first, isn't an unhandled rejection.
-      p.catch(() => {});
+      const mine = Promise.resolve().then(read);
+      p = mine;
+      // A read two sections share, one of them failing first, isn't an unhandled rejection; and a failed read is
+      // forgotten, so the section's second try (Streamed) reads again rather than getting the same failure back.
+      mine.catch(() => { if (p === mine) p = null; });
     }
     return p;
   };

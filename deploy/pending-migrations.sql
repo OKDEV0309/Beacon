@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 94 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 95 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -7942,5 +7942,75 @@ begin
 end $$;
 -- The users table grants its columns one by one.
 grant insert (client_agent), update (client_agent) on public.users to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270523100000_dashboard_tiles_time.sql
+-- ==============================================================================================================
+
+-- The dashboard's top tiles, time enough (Sean, Dec 2026: "This part of the dashboard didn't load" now and then, a
+-- reload later fine; kept in client_errors as "[57014] canceling statement due to statement timeout", always the
+-- tiles). Everything the app asks of the database as someone signed in stops after 8 seconds (the `authenticated`
+-- role's statement_timeout), and the tiles' reads count every name of every active client: on a busy moment, more.
+-- As 20270311100000 did for sharing names out, these get a minute of their own (the API applies a function's
+-- statement_timeout to its call):
+--
+--   active_client_names   Active Clients, a bar a client: now one pass over the names, not one a client
+--   renewal_conversion    Conversion by renewal month
+--   production_report / production_hours / rep_client_stats / dashboard_stats   the other tiles
+--
+-- Safe to run more than once.
+
+create or replace function public.active_client_names(p_rep bigint default null)
+returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_cos bigint[] := public.campaign_companies();
+begin
+  if not public.is_admin() then
+    raise exception 'For administrators' using errcode = '42501';
+  end if;
+  return (
+    with co as (
+      select co.id, co.name
+        from public.companies co
+       where co.status = 'active' and co.deleted_at is null
+         and (p_rep is null or co.sales_rep_id = p_rep) and (v_cos is null or co.id = any(v_cos))
+    ), counted as (
+      -- Each active client's names, counted in one pass (a project's, then its client's).
+      select p.company_id, sum(n.names) as names
+        from public.projects p
+        join lateral (select count(*) as names from public.leads l where l.project_id = p.id and l.deleted_at is null) n on true
+       where p.deleted_at is null and p.company_id in (select id from co)
+       group by p.company_id
+    ), c as (
+      select co.id, co.name, coalesce(counted.names, 0)::bigint as names
+        from co left join counted on counted.company_id = co.id
+    )
+    select jsonb_build_object('active', count(*),
+      'clients', coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name, 'names', c.names) order by c.names desc, c.name), '[]'::jsonb))
+      from c);
+end $$;
+revoke execute on function public.active_client_names(bigint) from public, anon;
+grant execute on function public.active_client_names(bigint) to authenticated;
+
+do $$
+declare
+  f text;
+begin
+  foreach f in array array[
+    'public.active_client_names(bigint)',
+    'public.renewal_conversion(integer, bigint)',
+    'public.production_report(date, date, bigint, bigint)',
+    'public.production_hours(date, bigint, bigint)',
+    'public.rep_client_stats(bigint)',
+    'public.dashboard_stats()'
+  ] loop
+    if to_regprocedure(f) is not null then
+      execute format('alter function %s set statement_timeout = %L', f, '60s');
+    end if;
+  end loop;
+end $$;
 
 notify pgrst, 'reload schema';

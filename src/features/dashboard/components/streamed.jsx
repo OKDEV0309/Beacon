@@ -16,13 +16,27 @@ export default function Streamed({ name, load, render, fallback }) {
   );
 }
 
+// A request's own end (a redirect, not found) is not a failure: Next handles it.
+const nextsOwn = (err) => err?.digest && /^(NEXT_|DYNAMIC_SERVER_USAGE)/.test(String(err.digest));
+
 async function Resolve({ name, load, render }) {
   let out;
   try {
-    out = render(await load());
+    // A read that fails is tried once more (Dec 2026: now and then a section said it hadn't loaded, a refresh later
+    // fine: a moment's trouble reaching the database), the failure kept only when the second try fails too.
+    let figures;
+    try {
+      figures = await load();
+    } catch (err) {
+      // A read stopped for taking too long isn't tried again: a second would only add to what slowed it.
+      if (nextsOwn(err) || err?.code === "57014") throw err;
+      console.error(`[dashboard] section ${name}: trying again after`, err?.message ?? err);
+      await new Promise((r) => setTimeout(r, 600));
+      figures = await load();
+    }
+    out = render(figures);
   } catch (err) {
-    // A request's own end (a redirect, not found) is not a failure: Next handles it.
-    if (err?.digest && /^(NEXT_|DYNAMIC_SERVER_USAGE)/.test(String(err.digest))) throw err;
+    if (nextsOwn(err)) throw err;
     // Kept as a page's error is: the page still shows, so Next doesn't keep it.
     await keepServerError(err, { path: "/", component: `dashboard section ${name}` });
     return <SectionFailed />;
