@@ -55,7 +55,7 @@ export async function chatWith(personId) {
   });
 }
 
-/** Send to a person: as a reply to their latest message, or the first of a new conversation (text only). */
+/** Send to a person: as a reply to their latest message, or the first of a new conversation. */
 export async function sendChatMessage(formData) {
   const to = formData.get("to");
   if (!isId(to)) return fail("Pick someone to chat with.");
@@ -82,8 +82,16 @@ export async function sendChatMessage(formData) {
     return ok({ message: data });
   }
 
-  // The first message to them: a direct message, as the composer sends one (its rules: who may write to whom).
-  if (attachment) return fail("Write them a message first; voice messages, GIFs and files can follow once they reply.");
+  // The first message to them with a GIF, voice message or file (Dec 2026: "I can't send at first"): chat_send_first(),
+  // the composer's rules on who may write to whom. Before its migration (20270524), as it was: text first.
+  if (attachment) {
+    const { data, error } = await supabase.rpc("chat_send_first", { p_to: Number(to), p_body: body, p_attachment: attachment, p_quote: quote });
+    if (error?.code === "PGRST202") return fail("Write them a message first; voice messages, GIFs and files can follow once they reply.");
+    if (error) return fail(error);
+    revalidatePath("/notifications");
+    return ok({ message: data });
+  }
+  // A text first message: a direct message, as the composer sends one.
   if (!body) return fail("Write a message first");
   const { data: sent, error } = await supabase.rpc("send_notification", {
     p_user_ids: [Number(to)], p_roles: [], p_title: body.length > 80 ? `${body.slice(0, 79)}…` : body, p_body: body, p_link: null, p_projects: [],
