@@ -3,7 +3,9 @@ import { BackLink } from "@/components/layout/screen-trail";
 import DateRangePicker from "@/components/shared/date-range-picker";
 import { otherParams } from "@/features/dashboard/views";
 import ParamSelect from "@/components/shared/param-select";
-import { UPDATE_STATUSES } from "@/lib/appointment-updates";
+import { UPDATE_STATUSES, lineLabel } from "@/lib/appointment-updates";
+import CsvButton from "@/components/shared/csv-button";
+import { csvText } from "@/lib/csv";
 import { cn } from "@/lib/utils";
 import { notFound } from "next/navigation";
 import { Target, CalendarCheck, ListChecks, PhoneCall, CalendarSearch, ArrowRight, Percent, Download, ClipboardCheck, ClipboardList, Copy, Pencil, Send, TrendingUp } from "lucide-react";
@@ -308,7 +310,14 @@ export default async function ProjectDetail({ params, searchParams }) {
         {apptUpdates ? (
           <Card id="appointment-updates" data-project-appt-updates>
             <SectionHeader label="Appointment Updates" icon={ClipboardCheck}
-              action={<span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground" data-appt-updates-span>{apptUpdates.length} · {apptSpanLabel}</span>} />
+              action={(
+                <span className="flex items-center gap-3">
+                  <span className="text-[0.66rem] font-semibold tracking-[0.1em] text-muted-foreground" data-appt-updates-span>{apptUpdates.length} · {apptSpanLabel}</span>
+                  {/* The list as shown, every column and each update (Sean, Dec 2026: Mike sends it to his clients with his billing). */}
+                  <CsvButton csv={apptUpdatesCsv(apptUpdates, timeZone)} disabled={!apptUpdates.length} data-appt-updates-csv
+                    fileName={`${clientSlug(p.name) || "project"}_appointment_updates_${apptRange ? `${apptRange.from}_${apptRange.to}` : apptAll ? "all" : today}.csv`} />
+                </span>
+              )} />
             <ApptUpdatesSpan base={`/projects/${p.id}`} params={otherParams(sp, "af", "at", "aa", "aq")} range={apptRange} all={apptAll}>
               <form method="get" action={`/projects/${p.id}#appointment-updates`} className="ml-auto inline-flex" role="search">
                 {Object.entries(otherParams(sp, "aq")).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
@@ -451,6 +460,28 @@ export default async function ProjectDetail({ params, searchParams }) {
       </div>
     </>
   );
+}
+
+/**
+ * Appointment Updates as a CSV (Sean, Dec 2026: "export in csv with all of the listed data, including the appt status
+ * updates"): a row an appointment, each column the list shows and the update's details (premiums, policy lines, when
+ * and by whom, the last note).
+ */
+function apptUpdatesCsv(rows, timeZone) {
+  const day = (iso) => (iso ? formatIso(String(iso).slice(0, 10), "numeric") : "");
+  const local = (ts) => (ts ? new Date(ts).toLocaleDateString("en-US", { timeZone: timeZone || "America/Phoenix", month: "2-digit", day: "2-digit", year: "numeric" }) : "");
+  const money = (n) => (n == null ? "" : Number(n).toFixed(2));
+  const lines = (list) => (list ?? []).map((l) => [lineLabel(l.line), l.premium != null && l.premium !== "" ? "$" + Number(l.premium).toFixed(2) : null, l.carrier || null].filter(Boolean).join(" ")).join("; ");
+  return csvText([
+    ["Business", "Location", "Project", "Agent", "Developed", "Appt date", "Appt time", "Appt status", "X-Date", "Set by",
+      "Update status", "Updated on", "Updated by", "Date closed", "Potential premium", "Written premium", "Policy lines", "Update due by", "Last note"],
+    ...rows.map((a) => [
+      a.co, a.location ?? "", a.project, a.agent === "—" ? "" : a.agent, local(a.developedAt), day(a.date), a.apptTime ?? "",
+      String(a.status ?? "").replace(/^Appointment-?/, "") || "Appointment", day(a.xdate), a.manager === "—" ? "" : a.manager,
+      a.updateLabel ?? "", local(a.updateAt), a.updateBy ?? "", day(a.soldOn), money(a.potential), money(a.total),
+      lines(a.soldLines), day(a.dueOn), a.lastNote ?? "",
+    ]),
+  ]);
 }
 
 /**

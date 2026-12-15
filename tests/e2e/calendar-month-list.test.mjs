@@ -69,6 +69,15 @@ try {
   check("…60 days either side to begin with: not the one 100 days back", /60 days either side/i.test(await span()) && !(await harbor()), await span());
   check("…a date range to pick, and All", await admin.ev(`!!document.querySelector('[data-appt-updates-range] form [aria-haspopup], [data-appt-updates-range] form button') && !!document.querySelector('[data-appt-span="all"]')`));
   check("Update Status on each", await admin.ev(`[...document.querySelectorAll('[data-project-appt-updates] [data-client-appt]')].every((r) => [...r.querySelectorAll('button')].some((b) => /Update status/i.test(b.textContent)))`));
+  // Export CSV (Sean, Dec 2026: Mike sends it with his billing): the file the button makes, caught as it is made.
+  await admin.ev(`(() => { window.__csv = null; const make = URL.createObjectURL; URL.createObjectURL = (b) => { b.text().then((t) => { window.__csv = t; }); return make(b); }; })()`);
+  await admin.click("[data-appt-updates-csv]");
+  const csv = (await until(() => admin.ev("window.__csv"), { timeout: 8000 })) ?? "";
+  const [head, ...lines] = csv.replace(/^\uFEFF/, "").trim().split(/\r\n/);
+  check("Export CSV: every column and the update status, a row an appointment shown",
+    /^Business,Location,Project,Agent,Developed,Appt date,Appt time,Appt status,X-Date,Set by,Update status/.test(head)
+    && lines.length === Number(await admin.ev("document.querySelectorAll('[data-project-appt-updates] [data-client-appt]').length"))
+    && lines.some((l) => l.includes(`${TAG} Water Depot`) && /No Status|Pending Appointment/.test(l)), `${head}\n${lines.slice(0, 2).join("\n")}`);
   await admin.go(`/projects/${APPT}?af=${oldDay}&at=${today}#appointment-updates`, 6000);
   check("a range back far enough: that one too", Boolean(await until(() => harbor())) && !/60 days/.test(await span()), await span());
   await admin.click('[data-appt-span="all"]');
