@@ -794,10 +794,11 @@ export function PhoneProvider({ children, tracked = false }) {
                         // Calls coming in: ringing here, or not, and why (Nov 2026).
                         <span data-phone-receiving={receiving.receiving ? "on" : receiving.problem ? "off" : "connecting"}
                           title={receiving.receiving ? "Calls to the company's number ring here" : receiving.problem ?? "Connecting to Twilio…"}
-                          className={cn("flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px text-[0.6rem] font-semibold",
-                            receiving.receiving ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" : receiving.problem ? "bg-amber-500/12 text-amber-600 dark:text-amber-400" : "bg-muted text-muted-foreground")}>
+                          className={cn("flex shrink-0 items-center gap-1 rounded-full py-px text-[0.6rem] font-semibold", receiving.receiving ? "px-0.5" : "px-1.5",
+                            receiving.receiving ? "text-emerald-600 dark:text-emerald-400" : receiving.problem ? "bg-amber-500/12 text-amber-600 dark:text-amber-400" : "bg-muted text-muted-foreground")}>
                           <span aria-hidden className={cn("size-1.5 rounded-full", receiving.receiving ? "bg-emerald-500" : receiving.problem ? "bg-amber-500" : "animate-pulse bg-muted-foreground")} />
-                          {receiving.receiving ? "Taking calls" : receiving.problem ? "Not taking calls" : "Connecting…"}
+                          {/* Taking calls: the green dot alone, the words for a screen reader and on hover (Sean, Dec 2026). */}
+                          {receiving.receiving ? <span className="sr-only">Taking calls</span> : receiving.problem ? "Not taking calls" : "Connecting…"}
                         </span>
                       ) : null}
                     </div>
