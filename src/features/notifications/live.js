@@ -15,7 +15,8 @@
  * a browser where Web Push shows desktop pop-ups meanwhile (desktop.js pushCovers()). Without it the tab keeps
  * listening, so its own desktop pop-up, chime and tab title still tell of a new one.
  *
- *   startLive(userId)          opened by <LiveFeed /> in the workspace, closed with it
+ *   startLive(userId)          opened by <LiveFeed /> in the workspace, closed with it; says "I'm here" while in sight
+ *   useSeen(ids, enabled)      when those people were last on (who's online), asked straight of the database
  *   useLive(events, handler)   handler(event, payload) for those events, while mounted
  *   useTopic(topic, handler)   a shared channel ("calls", "lead:<id>"), while mounted and in sight
  */
@@ -26,6 +27,8 @@ import { pushCovers } from "@/features/notifications/desktop";
 
 // Out of sight this long: the websocket goes, until the tab is looked at again.
 const AWAY_MS = 5 * 60_000;
+// How often an open page says "I'm here" while in sight (who's online in the chat; 20270528100000).
+const HERE_MS = 2 * 60_000;
 
 const listeners = new Set();
 let current = null; // { userId, supabase, channel, joined, hiddenTimer, stop }
@@ -68,9 +71,14 @@ export function startLive(userId) {
   const state = { userId, supabase: createClient(), channel: null, joined: false, hiddenTimer: null };
   current = state;
   open(state);
+  // Straight to the database, not through the app's server: online in the chat, and "last on" after.
+  const here = () => { if (!document.hidden) state.supabase.rpc("i_am_here").then(() => {}, () => {}); };
+  here();
+  const hereTimer = setInterval(here, HERE_MS);
 
   const onVisibility = () => {
     clearTimeout(state.hiddenTimer);
+    if (!document.hidden) here();
     if (document.hidden) {
       // Only when the push worker shows what comes meanwhile: otherwise nothing new would reach a tab out of sight.
       state.hiddenTimer = setTimeout(() => { if (document.hidden && pushCovers()) close(state); }, AWAY_MS);
@@ -81,6 +89,7 @@ export function startLive(userId) {
   document.addEventListener("visibilitychange", onVisibility);
   state.stop = () => {
     clearTimeout(state.hiddenTimer);
+    clearInterval(hereTimer);
     document.removeEventListener("visibilitychange", onVisibility);
     close(state);
   };
@@ -148,4 +157,32 @@ export function usePageVisible() {
     return () => document.removeEventListener("visibilitychange", on);
   }, []);
   return visible;
+}
+
+// Online: seen in the last this long (the page says so every two minutes while in sight).
+export const ONLINE_MS = 5 * 60_000;
+
+/**
+ * When these people were last on, as { [id]: ISO time } (20270528100000: seen_of), asked straight of the database (not
+ * the app's server) while `enabled`, and again every minute. A client is told only of Signature's people.
+ */
+export function useSeen(ids, enabled = true) {
+  const [seen, setSeen] = useState({});
+  const key = [...new Set(ids.filter(Boolean).map(Number))].sort((a, b) => a - b).join(",");
+  useEffect(() => {
+    if (!enabled || !key) return undefined;
+    const supabase = createClient();
+    let gone = false;
+    const ask = () => {
+      if (document.hidden) return;
+      supabase.rpc("seen_of", { p_ids: key.split(",").map(Number) }).then(({ data }) => {
+        if (gone || !data) return;
+        setSeen(Object.fromEntries(data.map((r) => [r.user_id, r.seen_at])));
+      }, () => {});
+    };
+    ask();
+    const t = setInterval(ask, 60_000);
+    return () => { gone = true; clearInterval(t); };
+  }, [key, enabled]);
+  return seen;
 }

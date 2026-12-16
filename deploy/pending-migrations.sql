@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 99 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 100 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -8433,5 +8433,73 @@ end $$;
 drop trigger if exists live_recording_changed on public.phone_recordings;
 create trigger live_recording_changed after insert or update on public.phone_recordings
   for each row execute function public.live_recording_changed();
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270528100000_last_seen.sql
+-- ==============================================================================================================
+
+-- Who's online in the chat, and when the others were last on ("4h ago") (Dec 2026: "can you display in green mark
+-- badged who is online and also show like '4h ago'").
+--
+-- user_seen: when each person last had Lighthouse open in front of them. The browser says so itself, straight to the
+-- database (i_am_here(), not through the app's server, so it costs the hosting plan nothing): on opening, every two
+-- minutes while the page is in sight, and on coming back to it. A row of its own, not a column on users, so the users
+-- table's own triggers (updated_at, the guard) aren't run every two minutes for everyone.
+-- Online: seen in the last five minutes (said by the page, from seen_at).
+--
+-- seen_of(ids): those people's seen_at. Signature's people see everyone's; a client sees only Signature's people's
+-- (never another client's, nor its own agents').
+--
+-- Safe to run more than once.
+
+create table if not exists public.user_seen (
+  user_id bigint primary key references public.users(id) on delete cascade,
+  seen_at timestamptz not null default now()
+);
+alter table public.user_seen enable row level security;
+-- No policies: only through the two functions below.
+revoke all on public.user_seen from anon, authenticated;
+
+-- To begin with, from what's known already (the last 90 days' activity: sign-ins and actions).
+insert into public.user_seen (user_id, seen_at)
+select a.user_id, max(a.created_at)
+  from public.activity_log a
+  join public.users u on u.id = a.user_id
+ where a.created_at > now() - interval '90 days'
+ group by a.user_id
+on conflict (user_id) do update set seen_at = greatest(public.user_seen.seen_at, excluded.seen_at);
+
+/** I'm here: the signed-in person's seen_at now (written at most once a minute). */
+create or replace function public.i_am_here()
+returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  v_me bigint := public.app_user_id();
+begin
+  if v_me is null then
+    return;
+  end if;
+  insert into public.user_seen (user_id, seen_at) values (v_me, now())
+  on conflict (user_id) do update set seen_at = excluded.seen_at
+   where public.user_seen.seen_at < now() - interval '1 minute';
+end $$;
+revoke execute on function public.i_am_here() from public, anon;
+grant execute on function public.i_am_here() to authenticated;
+
+/** When these people were last on: { user_id, seen_at } for the ones the caller may know of. */
+create or replace function public.seen_of(p_ids bigint[])
+returns table (user_id bigint, seen_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select s.user_id, s.seen_at
+    from public.user_seen s
+    join public.users u on u.id = s.user_id
+   where s.user_id = any (p_ids[1:500])
+     and public.app_user_id() is not null
+     and (public.app_role() is distinct from 'client' or u.role <> 'client');
+$$;
+revoke execute on function public.seen_of(bigint[]) from public, anon;
+grant execute on function public.seen_of(bigint[]) to authenticated;
 
 notify pgrst, 'reload schema';

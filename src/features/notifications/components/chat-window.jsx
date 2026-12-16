@@ -11,8 +11,8 @@ import GroupThread from "@/features/notifications/components/group-thread";
 import PeopleSide, { onSide } from "@/features/notifications/components/people-side";
 import { chatConversations, chatWith, clearChat, createChatGroup, markAllChatRead } from "@/features/notifications/chat-actions";
 import { NOTIFICATIONS_CHANGED, announceNotificationsChanged } from "@/features/notifications/active-chat";
-import { useLive } from "@/features/notifications/live";
-import { initialsOf } from "@/lib/format";
+import { ONLINE_MS, useLive, useSeen } from "@/features/notifications/live";
+import { initialsOf, timeAgo } from "@/lib/format";
 import { reach } from "@/lib/reach";
 import { cn } from "@/lib/utils";
 
@@ -24,11 +24,17 @@ const when = (iso) => {
     : d.toLocaleDateString([], { month: "short", day: "numeric" });
 };
 
-function Avatar({ name, group = false, className }) {
+// Online: on Lighthouse in the last few minutes (live.js useSeen; Dec 2026).
+const isOnline = (at) => Boolean(at) && Date.now() - new Date(at).getTime() < ONLINE_MS;
+
+function Avatar({ name, group = false, online = false, className }) {
   return (
-    <span className={cn("flex size-9 shrink-0 items-center justify-center border border-primary/30 bg-primary/10 text-[0.7rem] font-bold text-primary",
+    <span className={cn("relative flex size-9 shrink-0 items-center justify-center border border-primary/30 bg-primary/10 text-[0.7rem] font-bold text-primary",
       group ? "rounded-lg" : "rounded-full", className)}>
       {group ? <Users className="size-4" /> : initialsOf(name)}
+      {online ? (
+        <span data-online title="Online" className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-500 ring-2 ring-background" />
+      ) : null}
     </span>
   );
 }
@@ -157,6 +163,10 @@ export default function ChatWindow({ open, onOpenChange }) {
       .sort((a, b) => (mode === "new" ? Number(talked.has(b.id)) - Number(talked.has(a.id)) : 0) || a.name.localeCompare(b.name));
   }, [list, q, mode, side]);
 
+  // When each person was last on: the ones listed, and the one talked to.
+  const seen = useSeen([...(list?.people ?? []).map((p) => p.id), ...(list?.conversations ?? []).map((c) => c.person.id), chat?.person?.id], open);
+  const lastOn = (id) => (seen[id] ? timeAgo(seen[id]) : null);
+
   const anyUnread = (list?.conversations ?? []).some((c) => c.unread > 0) || (list?.groups ?? []).some((g) => g.unread > 0);
 
   const toggle = (id) => setMembers((ms) => (ms.includes(id) ? ms.filter((x) => x !== id) : [...ms, id]));
@@ -239,11 +249,16 @@ export default function ChatWindow({ open, onOpenChange }) {
                     <button key={p.id} type="button" data-chat-person={p.id} aria-pressed={mode === "group" ? on : undefined}
                       onClick={() => (mode === "group" ? toggle(p.id) : pickPerson(p.id))}
                       className={cn("flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted", on && "bg-primary/8")}>
-                      <Avatar name={p.name} className="size-8" />
+                      <Avatar name={p.name} online={isOnline(seen[p.id])} className="size-8" />
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">
                         {p.name}
                         {p.client && p.company ? <span className="font-normal text-muted-foreground"> · {p.company}</span> : null}
                       </span>
+                      {isOnline(seen[p.id]) ? (
+                        <span className="shrink-0 text-[0.68rem] font-medium text-emerald-600 dark:text-emerald-400">Online</span>
+                      ) : lastOn(p.id) ? (
+                        <span data-last-on className="shrink-0 text-[0.68rem] text-muted-foreground" title="Last on Lighthouse">{lastOn(p.id)}</span>
+                      ) : null}
                       {mode === "group" ? (
                         <span className={cn("flex size-4.5 items-center justify-center rounded border", on ? "border-primary bg-primary text-primary-foreground" : "border-[var(--panel-border)]")}>
                           {on ? <Check className="size-3" /> : null}
@@ -261,7 +276,7 @@ export default function ChatWindow({ open, onOpenChange }) {
                   {...(c.kind === "group" ? { "data-chat-group": c.id } : { "data-chat-conversation": c.id })}
                   className={cn("flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-muted",
                     picked?.kind === c.kind && picked?.id === c.id && "bg-muted")}>
-                  <Avatar name={c.name} group={c.kind === "group"} />
+                  <Avatar name={c.name} group={c.kind === "group"} online={c.kind === "dm" && isOnline(seen[c.id])} />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline justify-between gap-2">
                       <span className={cn("truncate text-sm", c.unread ? "font-semibold" : "font-medium")}>{c.name}</span>
@@ -306,8 +321,15 @@ export default function ChatWindow({ open, onOpenChange }) {
                   <Button size="icon" variant="ghost" className="sm:hidden" aria-label="Back to the conversations" onClick={() => setPicked(null)}>
                     <ArrowLeft className="size-4" />
                   </Button>
-                  <Avatar name={chat.person.name} />
-                  <span className="min-w-0 flex-1 truncate text-sm font-semibold" data-chat-with>{chat.person.name}</span>
+                  <Avatar name={chat.person.name} online={isOnline(seen[chat.person.id])} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold" data-chat-with>{chat.person.name}</span>
+                    {isOnline(seen[chat.person.id]) ? (
+                      <span className="block text-xs text-emerald-600 dark:text-emerald-400">Online</span>
+                    ) : lastOn(chat.person.id) ? (
+                      <span className="block text-xs text-muted-foreground">Active {lastOn(chat.person.id).replace(/^Y/, "y")}</span>
+                    ) : null}
+                  </span>
                   {chat.messages.length ? (
                     <Button size="icon" variant="ghost" aria-label="Clear this chat for me" title="Clear chat (for you only)" data-chat-clear onClick={clearConversation}>
                       <Eraser className="size-4" />
