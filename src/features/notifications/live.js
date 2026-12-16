@@ -7,8 +7,8 @@
  * moment something happens, and the bell, the conversations and the chat button each pick out the ones they want.
  * Realtime Broadcast only: never its database change feed (20270407: the live database's heaviest load).
  *
- * Pages that only show work as it goes (a lead's Conversation, the dashboard's call activity, a transcript under way)
- * still ask now and then while on screen: they change with every call, all day, and nothing there is urgent.
+ * Pages that show work as it goes listen on shared channels (Dec 2026, 20270527100000; useTopic): "calls" for the
+ * dashboard's Call Activity, "lead:<id>" for a lead's Conversation, in place of asking every few seconds all day.
  *
  * A tab out of sight for a while lets the websocket go (an idle connection still holds a socket and memory on the
  * Realtime server), and takes it up again on coming back, reading afresh what it missed ("reconnected"), but only in
@@ -17,9 +17,10 @@
  *
  *   startLive(userId)          opened by <LiveFeed /> in the workspace, closed with it
  *   useLive(events, handler)   handler(event, payload) for those events, while mounted
+ *   useTopic(topic, handler)   a shared channel ("calls", "lead:<id>"), while mounted and in sight
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { pushCovers } from "@/features/notifications/desktop";
 
@@ -103,4 +104,48 @@ export function useLive(events, handler) {
     listeners.add(entry);
     return () => listeners.delete(entry);
   }, [key]);
+}
+
+/**
+ * A shared channel ("calls", "lead:<id>"; 20270527100000) for as long as the component is mounted and `enabled`
+ * (a component leaves it while its tab is out of sight, and reads afresh on coming back): handler(event, payload)
+ * for each event on it, and ("reconnected") after a drop, when anything sent meanwhile was missed. On the same
+ * websocket as the person's own channel.
+ */
+export function useTopic(topic, handler, enabled = true) {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => {
+    if (!topic || !enabled) return;
+    const supabase = createClient();
+    const channel = supabase.channel(topic, { config: { private: true } });
+    let gone = false;
+    let joined = false;
+    channel.on("broadcast", { event: "*" }, ({ event, payload }) => {
+      try { ref.current(event, payload ?? {}); } catch { /* the handler's fault stays its own */ }
+    });
+    supabase.realtime.setAuth().finally(() => {
+      if (gone) return;
+      channel.subscribe((status) => {
+        if (status !== "SUBSCRIBED") return;
+        if (joined) ref.current("reconnected", {});
+        joined = true;
+      });
+    });
+    return () => {
+      gone = true;
+      supabase.removeChannel(channel);
+    };
+  }, [topic, enabled]);
+}
+
+/** Whether the page is in sight (its tab chosen, the window not minimized). */
+export function usePageVisible() {
+  const [visible, setVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
+  useEffect(() => {
+    const on = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  return visible;
 }

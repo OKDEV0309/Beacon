@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePageVisible, useTopic } from "@/features/notifications/live";
 import Link from "next/link";
 import { PhoneCall } from "lucide-react";
 import SectionHeader from "@/components/shared/section-header";
@@ -11,8 +12,12 @@ import CallTimesChart from "@/features/dashboard/components/call-times-chart";
 import { knownZone, zoneShort } from "@/lib/own-clock";
 import { ACTIVITY_KIND, callLogHref, talkClock } from "@/lib/call-log";
 
-// How often the numbers are asked for again while the card shows today.
-const REFRESH_MS = 20_000;
+// While the card shows today it listens on the live feed's "calls" channel (Dec 2026, 20270527100000: in place of asking
+// every 20 seconds, the busiest of the server's work on the hosting plan): a call started, answered or ended anywhere,
+// and it asks again, at once after a quiet spell and at most this often while calls keep coming.
+const MIN_GAP_MS = 60_000;
+// …and now and then anyway, in case an event went astray.
+const SAFETY_MS = 10 * 60_000;
 
 export { talkClock };
 
@@ -32,7 +37,7 @@ const COLUMNS = [
  * them. Calls answered are handled; a call out not answered (busy, no
  * answer, hung up first) is cancelled; a call in that rang them and nobody
  * took is missed. Talk time counts calls answered, its average over them.
- * While it shows today it asks again every 20 seconds, and a person on a
+ * While it shows today it asks again as calls start and end (the live feed), and a person on a
  * call now is marked so. `rows`: getCallActivity(); `view`: readView().
  *
  * On a manager's dashboard (Sean, Nov 2026) it shows their own line to begin
@@ -51,11 +56,20 @@ export default function CallActivityCard({ rows: initial, view, switcher, nav, s
     setLive(view.showsToday);
   }, [initial, view.showsToday]);
 
+  const cardRef = useRef(null);
+  const pageVisible = usePageVisible();
+  const poke = useRef(null); // the running effect's: something changed, ask again (when it can)
+  const asked = useRef(0); // when it last asked
+  useTopic("calls", () => poke.current?.(), live && pageVisible);
   useEffect(() => {
-    if (!live) return;
+    if (!live || !pageVisible) return;
     let gone = false;
-    const refresh = () => {
-      if (document.visibilityState !== "visible") return;
+    let inView = true;
+    let dirty = false; // a call changed and it hasn't asked since
+    let timer = null;
+    const ask = () => {
+      asked.current = Date.now();
+      dirty = false;
       fetch(`/api/phone/calls?ck=${view.key}&cd=${view.anchor}&cs=${scope}${userId ? `&cu=${userId}` : ""}`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
         .then((d) => {
@@ -63,17 +77,38 @@ export default function CallActivityCard({ rows: initial, view, switcher, nav, s
           setRows(d.rows);
           setLive(d.live);
         })
-        // The numbers already shown stay until the next try.
+        // The numbers already shown stay until the next change.
         .catch(() => {});
     };
-    const t = setInterval(refresh, REFRESH_MS);
-    document.addEventListener("visibilitychange", refresh);
+    // Something changed: asked at once after a quiet spell, else when the gap is up; on screen only.
+    const changed = () => {
+      dirty = true;
+      if (!inView || timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (dirty && inView && !gone) ask();
+      }, Math.max(0, asked.current + MIN_GAP_MS - Date.now()));
+    };
+    poke.current = changed;
+    const seen = typeof IntersectionObserver === "function" && cardRef.current
+      ? new IntersectionObserver(([e]) => { inView = e.isIntersecting; if (inView && dirty) changed(); })
+      : null;
+    seen?.observe(cardRef.current);
+    const safety = setInterval(changed, SAFETY_MS);
     return () => {
       gone = true;
-      clearInterval(t);
-      document.removeEventListener("visibilitychange", refresh);
+      clearTimeout(timer);
+      clearInterval(safety);
+      seen?.disconnect();
+      if (poke.current === changed) poke.current = null;
     };
-  }, [live, view.key, view.anchor, scope, userId]);
+  }, [live, pageVisible, view.key, view.anchor, scope, userId]);
+  // Back to the tab: the channel was left while it was out of sight, so whatever came meanwhile.
+  const wasVisible = useRef(pageVisible);
+  useEffect(() => {
+    if (live && pageVisible && !wasVisible.current) poke.current?.();
+    wasVisible.current = pageVisible;
+  }, [live, pageVisible]);
 
   const sum = (key) => rows.reduce((n, r) => n + r[key], 0);
   const avg = (talk, handled) => (handled ? talk / handled : 0);
@@ -98,7 +133,7 @@ export default function CallActivityCard({ rows: initial, view, switcher, nav, s
   const canOpen = (r) => opens === "all" || (r.userId != null && opens != null && String(r.userId) === String(opens));
   const logHref = (r, kind = null) => callLogHref({ user: r.userId ?? "none", kind, from: view.range.from, to: view.range.to });
   return (
-    <Card data-call-activity>
+    <Card ref={cardRef} data-call-activity>
       <SectionHeader wrap label="Call Activity" icon={PhoneCall} action={switcher} />
       <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-2">
         <span className="flex items-center gap-2 text-xs text-muted-foreground">

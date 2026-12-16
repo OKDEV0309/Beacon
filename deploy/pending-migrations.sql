@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 98 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 99 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -8319,5 +8319,119 @@ begin
     raise notice 'appointment news: record_call_result tells the client''s Sales Rep';
   end loop;
 end $$;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270527100000_live_calls_and_conversations.sql
+-- ==============================================================================================================
+
+-- The dashboard's Call Activity and a lead's Conversation told over the live feed's websocket, in place of asking every
+-- so often (Dec 2026: the hosting plan's CPU went over, most of it those two asking all day from every open tab, whether
+-- anything had happened or not; "is there any other way like web socket to solve this?").
+--
+-- Two more kinds of private channel beside each person's own "user:<id>" (20270416100000_live_feed.sql), each event a
+-- bare pointer: the page reads what changed with the viewer's own rights, as before.
+--   calls       { user_id }   a call on the phone's line started, was answered or ended: the dashboards showing today's
+--                             Call Activity ask again. Administrators and account managers join it (who have the card).
+--   lead:<id>   { what }      a text to or from the lead (sent, delivered, failed, received), a call of it, a recording
+--                             or its transcript: an open Conversation reads its thread again. Whoever can see the lead
+--                             joins it (the leads table's own rules decide, for the person joining).
+--
+-- Each is a write to realtime.messages, which Realtime streams out and clears by itself: a few per call, one per text
+-- and status, whether anyone is watching or not, against the many requests asking in their place.
+-- Sending never stops what sent it: a failure is let go (the page catches up when it next loads or reconnects).
+--
+-- Safe to run more than once.
+
+drop policy if exists "lighthouse calls feed" on realtime.messages;
+create policy "lighthouse calls feed" on realtime.messages
+  for select to authenticated
+  using (realtime.topic() = 'calls'
+         and exists (select 1 from public.users u where u.id = public.app_user_id() and u.role in ('admin', 'manager')));
+
+drop policy if exists "lighthouse lead feed" on realtime.messages;
+create policy "lighthouse lead feed" on realtime.messages
+  for select to authenticated
+  -- The cast sits behind a CASE: policies are OR'd and Postgres may run the lookup before the pattern test, so a
+  -- bare cast fails ("calls" -> '') and takes every other channel's join down with it.
+  using (exists (select 1 from public.leads l
+                 where l.id = case when realtime.topic() ~ '^lead:[1-9][0-9]{0,17}$'
+                                   then substring(realtime.topic() from 6)::bigint end));
+
+/** An event on a shared channel (calls, lead:<id>); quiet on failure. */
+create or replace function public.live_topic_send(p_topic text, p_event text, p_payload jsonb)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_topic is null then
+    return;
+  end if;
+  perform realtime.send(p_payload, p_event, p_topic, true);
+exception when others then
+  null;
+end $$;
+revoke execute on function public.live_topic_send(text, text, jsonb) from public, anon, authenticated;
+
+-- A call: started, answered or ended (each leg), for the dashboards; and for its lead's Conversation.
+create or replace function public.live_phone_call_changed()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE'
+     and new.answered_at is not distinct from old.answered_at
+     and new.ended_at is not distinct from old.ended_at
+     and new.status is not distinct from old.status
+     and new.talk_seconds is not distinct from old.talk_seconds
+     and new.lead_id is not distinct from old.lead_id then
+    return null;
+  end if;
+  perform public.live_topic_send('calls', 'call', jsonb_build_object('user_id', new.user_id));
+  if new.lead_id is not null then
+    perform public.live_topic_send('lead:' || new.lead_id, 'lead', jsonb_build_object('what', 'call'));
+  end if;
+  return null;
+end $$;
+drop trigger if exists live_phone_call_changed on public.phone_calls;
+create trigger live_phone_call_changed after insert or update on public.phone_calls
+  for each row execute function public.live_phone_call_changed();
+
+-- A text to or from a lead: kept, or its status (sent, delivered, failed) changed.
+create or replace function public.live_lead_text_changed()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE' and new.status is not distinct from old.status and new.lead_id is not distinct from old.lead_id then
+    return null;
+  end if;
+  if new.lead_id is not null then
+    perform public.live_topic_send('lead:' || new.lead_id, 'lead', jsonb_build_object('what', 'text'));
+  end if;
+  return null;
+end $$;
+drop trigger if exists live_lead_text_changed on public.lead_texts;
+create trigger live_lead_text_changed after insert or update on public.lead_texts
+  for each row execute function public.live_lead_text_changed();
+
+-- A call's recording, or its transcript and summary as they're written.
+create or replace function public.live_recording_changed()
+returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'UPDATE'
+     and new.transcript_status is not distinct from old.transcript_status
+     -- Read by name, so a database without the summary column (its migration not run) is still fine.
+     and to_jsonb(new) ->> 'summary' is not distinct from to_jsonb(old) ->> 'summary'
+     and new.lead_id is not distinct from old.lead_id then
+    return null;
+  end if;
+  if new.lead_id is not null then
+    perform public.live_topic_send('lead:' || new.lead_id, 'lead', jsonb_build_object('what', 'recording'));
+  end if;
+  return null;
+end $$;
+drop trigger if exists live_recording_changed on public.phone_recordings;
+create trigger live_recording_changed after insert or update on public.phone_recordings
+  for each row execute function public.live_recording_changed();
 
 notify pgrst, 'reload schema';

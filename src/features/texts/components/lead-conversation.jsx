@@ -15,10 +15,15 @@ import CallTranscript, { TranscriptLines } from "@/features/texts/components/cal
 import { conversationThread } from "@/lib/conversation-thread";
 import { cn } from "@/lib/utils";
 import { LEAD_TEXT_EVENT } from "@/features/texts/components/text-button";
+import { usePageVisible, useTopic } from "@/features/notifications/live";
 
 const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: null };
-// How often an open Conversation asks for replies.
-const POLL_MS = 15_000;
+// An open Conversation listens on its lead's channel of the live feed (Dec 2026, 20270527100000: in place of asking
+// every 15 seconds): a text in or out, its status, a call, a recording or its transcript, and it reads the thread again.
+// Several at once (a call's legs) are read once, after this pause.
+const SETTLE_MS = 800;
+// A transcript on its way is asked after this often until it's done (the server catches it up as it answers).
+const TRANSCRIBING_MS = 60_000;
 
 const dial = (n) => (n ? formatDial(n) : "Lighthouse");
 const length = (s) => {
@@ -34,7 +39,7 @@ const callStatus = (c) =>
  * A lead's Conversation (Nov 2026): its calls on the phone's Twilio line, with their recordings and
  * the results logged for them, the texts sent and received, and the call-back reminders, oldest
  * first, as one thread (the old Call History folded in); a date filter above it, and a box to text
- * the contact below it (Cmd/Ctrl+Enter sends). Asks for replies every so often while it is open.
+ * the contact below it (Cmd/Ctrl+Enter sends). Told of replies, calls and statuses as they happen, while it is open.
  *
  * `initial`: getLeadConversation()'s items; `log`: the logged call results and reminders
  * (lib/conversation-thread.js); `numbers`: the lead's numbers a text can go to; `live`: the viewer
@@ -76,18 +81,39 @@ export default function LeadConversation({ leadId, initial = [], log = [], numbe
       const res = await fetch(`/api/leads/${leadId}/conversation`, { cache: "no-store" });
       if (res.ok) setItems((await res.json()).items ?? []);
     } catch {
-      // Offline for a moment: the next turn asks again.
+      // Offline for a moment: the next change, or coming back to the tab, asks again.
     }
   }, [leadId]);
 
-  // New replies while it is open (on screen, the tab chosen).
+  // Something changed on the lead: the thread read again once things settle (a call's start, answer and end come close
+  // together). Only while the page is in view; coming back to it asks again, below.
+  const pageVisible = usePageVisible();
+  const soon = useRef(null);
+  const changed = useCallback(() => {
+    if (document.visibilityState !== "visible" || soon.current) return;
+    soon.current = setTimeout(() => {
+      soon.current = null;
+      refresh();
+    }, SETTLE_MS);
+  }, [refresh]);
+  useTopic(live ? `lead:${leadId}` : null, changed, live && pageVisible);
+  useEffect(() => () => {
+    clearTimeout(soon.current);
+    soon.current = null;
+  }, []);
+  // Back to the tab: the channel was left while it was out of sight, so whatever came meanwhile.
+  const wasVisible = useRef(pageVisible);
   useEffect(() => {
-    if (!live) return;
-    const t = setInterval(() => {
-      if (document.visibilityState === "visible" && box.current?.offsetParent) refresh();
-    }, POLL_MS);
+    if (live && pageVisible && !wasVisible.current) changed();
+    wasVisible.current = pageVisible;
+  }, [live, pageVisible, changed]);
+  // A transcript on its way: asked after now and then until it's done.
+  const transcribing = items.some((i) => i.kind === "call" && i.recording?.transcript?.status === "transcribing");
+  useEffect(() => {
+    if (!live || !transcribing) return;
+    const t = setInterval(changed, TRANSCRIBING_MS);
     return () => clearInterval(t);
-  }, [refresh, live]);
+  }, [live, transcribing, changed]);
 
   // A text sent, or not: said so, and the thread as it now is.
   useEffect(() => {

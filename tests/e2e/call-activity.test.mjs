@@ -68,6 +68,17 @@ try {
   await sean.ev(`document.querySelector('[data-call-scope-link="me"]').click()`);
   check("and back to Mine", Boolean(await until(async () => JSON.stringify(await rowsOf(sean)) === JSON.stringify([String(SEAN), "total"]), { timeout: 15000 })));
 
+  // Dec 2026: told over the live feed's "calls" channel as calls start and end, in place of asking every 20 seconds.
+  section("…told as calls happen");
+  const totalOf = (page, id) => page.ev(`document.querySelector('[data-call-activity] [data-call-row="${id}"] [data-col="total"]')?.textContent.trim() ?? null`);
+  // Only while the card is on screen (it catches up when scrolled to); below the fold in this window.
+  await sean.ev(`document.querySelector('[data-call-activity]').scrollIntoView({ block: 'center' })`);
+  const before = Number(await totalOf(sean, SEAN));
+  call(SEAN, "07:50", 45);
+  // It asked a moment ago (Mine chosen), and asks at most once a minute: up to that long.
+  check("a call made: counted on the open dashboard by itself", Boolean(await until(async () => Number(await totalOf(sean, SEAN)) === before + 1 || null, { timeout: 75000 })),
+    `${before} → ${await totalOf(sean, SEAN)}`);
+
   section("The day's calls as a chart (yesterday, a whole day)");
   call(SEAN, "07:41", 60, yesterday);
   call(SEAN, "10:05", 30, yesterday);
