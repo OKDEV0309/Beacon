@@ -3,11 +3,14 @@
  * Puts a folder of training videos into Lighthouse's Training (Sean, Dec 2026): each video and its thumbnail
  * uploaded to the private 'training' bucket and listed in training_videos. Needs
  * 20270510100000_training_videos.sql to have run. A video already there (same title and category) is left alone,
- * so running it again only adds what's new. Each video is also made into a stream (HLS: 480p, 720p and 1080p pieces)
- * and its thumbnail into a light WebP, so needs ffmpeg, and 20270512100000_training_streaming.sql to have run.
+ * so running it again only adds what's new; with --replace (Dec 2026: the videos remade) it gets the new video,
+ * thumbnail, summary, audiences and length in place, keeping its order and whether it's shown, and its old files go.
+ * Each video is also made into a stream (HLS: 480p, 720p and 1080p pieces) and its thumbnail into a light WebP, so
+ * needs ffmpeg, and 20270512100000_training_streaming.sql to have run.
  *
  *   node scripts/upload-training.mjs <folder> --dry-run     # say what it would do
  *   node scripts/upload-training.mjs <folder> --confirm     # do it
+ *   node scripts/upload-training.mjs <folder> --confirm --replace   # and put new files in place of those already there
  *
  * The folder holds manifest.json: [{ title, category, summary, audiences: ["client"], video, thumbnail, seconds,
  * published }], `video` and `thumbnail` being file names in the folder, in the order they're to be shown (after any
@@ -29,8 +32,9 @@ const AUDIENCES = ["client", "manager", "agent"];
 const args = process.argv.slice(2);
 const folder = args.find((a) => !a.startsWith("--"));
 const confirm = args.includes("--confirm");
+const replace = args.includes("--replace");
 if (!folder || (!confirm && !args.includes("--dry-run"))) {
-  console.error("Usage: node scripts/upload-training.mjs <folder> --dry-run | --confirm");
+  console.error("Usage: node scripts/upload-training.mjs <folder> --dry-run | --confirm [--replace]");
   process.exit(1);
 }
 
@@ -70,22 +74,25 @@ if (problems.length) {
 
 const db = createClient(URL_, KEY, { auth: { persistSession: false } });
 console.log(`Database: ${new URL(URL_).host}`);
-const { data: existing, error: readError } = await db.from("training_videos").select("title, category, sort_order");
+const { data: existing, error: readError } = await db.from("training_videos")
+  .select("id, title, category, sort_order, video_path, thumbnail_path, stream_path");
 if (readError) {
   console.error(`Couldn't read training_videos (has 20270510100000_training_videos.sql run?): ${readError.message}`);
   process.exit(1);
 }
-const have = new Set((existing ?? []).map((r) => `${r.category}\u0000${r.title}`));
+const have = new Map((existing ?? []).map((r) => [`${r.category}\u0000${r.title}`, r]));
 
 let added = 0;
+let replaced = 0;
 let place = Math.max(0, ...(existing ?? []).map((r) => r.sort_order ?? 0));
 for (const v of manifest) {
-  if (have.has(`${v.category}\u0000${v.title}`)) {
+  const old = have.get(`${v.category}\u0000${v.title}`);
+  if (old && !replace) {
     console.log(`= already there: ${v.category} / ${v.title}`);
     continue;
   }
   if (!confirm) {
-    console.log(`+ would add: ${v.category} / ${v.title}`);
+    console.log(`${old ? "~ would replace" : "+ would add"}: ${v.category} / ${v.title}`);
     continue;
   }
   const put = async (name, folderName, bytes = readFileSync(join(dir, name)), contentType = typeOf(name)) => {
@@ -105,14 +112,25 @@ for (const v of manifest) {
       : null;
     if (thumbnail_path) uploaded.push(thumbnail_path);
     stream_path = await uploadStream(db, join(dir, v.video));
-    const { error } = await db.from("training_videos").insert({
-      title: v.title, category: v.category, summary: v.summary ?? null, audiences: v.audiences,
-      sort_order: (place += 10), seconds: v.seconds ? Math.round(v.seconds) : null,
-      published: v.published !== false, video_path, thumbnail_path, stream_path,
-    });
-    if (error) throw new Error(error.message);
-    added++;
-    console.log(`+ added: ${v.category} / ${v.title}`);
+    const fields = { summary: v.summary ?? null, audiences: v.audiences, seconds: v.seconds ? Math.round(v.seconds) : null,
+      video_path, thumbnail_path, stream_path };
+    if (old) {
+      // In its place (Dec 2026): the new files on the same row, its order and whether it's shown kept; the old files gone.
+      const { error } = await db.from("training_videos").update(fields).eq("id", old.id);
+      if (error) throw new Error(error.message);
+      const gone = [old.video_path, old.thumbnail_path].filter(Boolean);
+      if (gone.length) await db.storage.from(BUCKET).remove(gone).catch(() => {});
+      if (old.stream_path) await removeStream(db, old.stream_path).catch(() => {});
+      replaced++;
+      console.log(`~ replaced: ${v.category} / ${v.title}`);
+    } else {
+      const { error } = await db.from("training_videos").insert({
+        title: v.title, category: v.category, sort_order: (place += 10), published: v.published !== false, ...fields,
+      });
+      if (error) throw new Error(error.message);
+      added++;
+      console.log(`+ added: ${v.category} / ${v.title}`);
+    }
   } catch (err) {
     if (uploaded.length) await db.storage.from(BUCKET).remove(uploaded).catch(() => {});
     if (stream_path) await removeStream(db, stream_path);
@@ -120,4 +138,5 @@ for (const v of manifest) {
     process.exitCode = 1;
   }
 }
-console.log(confirm ? `Done: ${added} added.` : "Dry run: nothing changed. Run with --confirm to add them.");
+console.log(confirm ? `Done: ${added} added${replace ? `, ${replaced} replaced` : ""}.`
+  : `Dry run: nothing changed. Run with --confirm to ${replace ? "add and replace" : "add"} them.`);
