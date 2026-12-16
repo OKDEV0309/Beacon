@@ -274,6 +274,32 @@ try {
     }
   }
   {
+    // Sean, Dec 2026: "I just received a canceled update email … but didn't get the notification? This is for one of
+    // my clients." The client's Sales Rep hears of the appointment's news in Lighthouse, QA or not; of a cancelled one
+    // the client's people too, once QA has let them see it.
+    sql(`update public.companies set sales_rep_id = ${RACHEL} where id = ${companyId}`);
+    const told = (who, leadId, like) => Number(sql(`select count(*) from public.notifications n join public.leads l on l.id=${leadId}
+      where n.user_id=${who} and n.title = ${lit(like)} || l.company_name`));
+    const pending = newName(APPT, MIKE);
+    await record(mike, pending, "APPT", "Appointment", { appointment: APPOINTMENT });
+    await record(mike, pending, "APPT", "Appointment-Confirmed");
+    check("Confirmed: the client's Sales Rep is told, before QA too", told(RACHEL, pending, "Appointment confirmed: ") === 1);
+    await record(mike, pending, "APPT", "Appointment-Invalid");
+    check("Cancelled before QA: the Sales Rep is told", told(RACHEL, pending, "Appointment cancelled: ") === 1);
+    check("…not the client, who never saw it", told(CLIENT_USER, pending, "Appointment cancelled: ") === 0);
+    check("…nor Mike, who cancelled it", told(MIKE, pending, "Appointment cancelled: ") === 0);
+
+    const passed = newName(APPT, MIKE);
+    await record(mike, passed, "APPT", "Appointment", { appointment: APPOINTMENT });
+    await admin.sb.rpc("review_appointment_qa", { p_appointment_id: appt(passed).id, p_passed: true });
+    await record(mike, passed, "APPT", "Appointment-Not Confirmed");
+    check("Not confirmed: the Sales Rep is told", told(RACHEL, passed, "Appointment not confirmed: ") === 1);
+    const { error: invErr } = await record(mike, passed, "APPT", "Appointment-Invalid");
+    check("Cancelled after QA: the client's people and the Sales Rep are told",
+      !invErr && told(CLIENT_USER, passed, "Appointment cancelled: ") === 1 && told(RACHEL, passed, "Appointment cancelled: ") === 1, invErr?.message);
+    sql(`update public.companies set sales_rep_id = null where id = ${companyId}`);
+  }
+  {
     const id = newName(APPT, MIKE);
     const { error } = await record(mike, id, "APPT", "Appointment", { appointment: { ...APPOINTMENT, time: "half past ten" } });
     check("A badly written time is refused", /9:30 AM/.test(error?.message ?? ""), error?.message);
