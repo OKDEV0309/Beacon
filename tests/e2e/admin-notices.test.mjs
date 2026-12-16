@@ -100,6 +100,27 @@ try {
   sql(`select public.notify_users(${admins}, 'system', ${lit(`${TAG} invitation`)}, '', '/users?q=x')`);
   check("about no client: every administrator", got(REP, `${TAG} invitation`) === 1);
 
+  // Sean, Dec 2026: his own appointment update (Sold) reached Mike, set to his own clients': whoever does the thing
+  // isn't told of it, so with an administrator doing it the rest weren't taken for "all the administrators".
+  section("Done by another administrator");
+  const actor = sql("select auth_id from public.users where email = 'admin@beacon.test'");
+  const apptOf = (l) => sql(`select id from public.appointments where lead_id = ${l} order by id limit 1`);
+  const updateAs = (l, note) => sql(`set local role authenticated; select set_config('request.jwt.claims', json_build_object('sub', '${actor}', 'role', 'authenticated')::text, true);
+    select public.update_appointment_status(${apptOf(l)}, 'valid', ${lit(`${TAG} ${note}`)}, null, null)`);
+  updateAs(otherLead, "update other");
+  updateAs(mineLead, "update theirs");
+  const mailed = (who, like) => Number(sql(`select count(*) from public.email_outbox where user_id = ${who} and kind = 'appointment_update' and subject like ${lit(like)}`));
+  check("an update another administrator made, on another's client: not", got(REP, `Appointment update:%${TAG} Other Lead%`) === 0);
+  check("…nor by email", mailed(REP, `%${TAG} Other Lead%`) === 0);
+  check("…on their client: theirs, by email too", got(REP, `Appointment update:%${TAG} Theirs Lead%`) === 1 && mailed(REP, `%${TAG} Theirs Lead%`) === 1);
+  check("…set to all: both, by email too", got(ALL, `Appointment update:%${TAG}%`) === 2 && mailed(ALL, `%${TAG}%`) === 2);
+  sql(`select public.lead_text_notice(${admins}, ${lit(`${TAG} text other`)}, '', '/leads/${otherLead}?tab=conversation')`);
+  sql(`select public.lead_text_notice(${admins}, ${lit(`${TAG} text theirs`)}, '', '/leads/${mineLead}?tab=conversation')`);
+  check("a text from a lead nobody's on, another's client: not", got(REP, `${TAG} text other`) === 0 && got(ALL, `${TAG} text other`) === 1);
+  check("…their client: theirs", got(REP, `${TAG} text theirs`) === 1);
+  sql(`select public.lead_text_notice(array[${REP}]::bigint[], ${lit(`${TAG} text to them`)}, '', '/leads/${otherLead}')`);
+  check("…sent to them in particular: theirs", got(REP, `${TAG} text to them`) === 1);
+
   section("Always");
   sql(`select public.notify_users(${admins}, 'message', ${lit(`${TAG} message`)}, '', '/leads/${otherLead}')`);
   check("a message, about another's client", got(REP, `${TAG} message`) === 1);
@@ -139,6 +160,8 @@ try {
   const like = lit(`${TAG}%`);
   sql(`delete from public.notifications where user_id in (${REP}, ${ALL}, ${CLIENT}, ${AGENT}) or title like ${lit(`%${TAG}%`)}`);
   sql(`delete from public.client_watchers where user_id in (${REP}, ${ALL})`);
+  sql(`delete from public.email_outbox where subject like ${lit(`%${TAG}%`)}`);
+  sql(`delete from public.appointment_updates where lead_id in (select id from public.leads where company_name like ${like})`);
   sql(`delete from public.import_batches where file_name like ${like}`);
   sql(`delete from public.appointments where lead_id in (select id from public.leads where company_name like ${like})`);
   sql(`delete from public.leads where company_name like ${like}`);
