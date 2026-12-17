@@ -91,6 +91,26 @@ try {
   check("…and shown as a picture", Boolean(await until(() => page.ev(`!!document.querySelector('[data-group-thread] [data-chat-file="image"] img')`), { timeout: 12000 })));
   const p = sql(`select attachment ->> 'path' from public.chat_group_messages where group_id = ${GROUP} and attachment ->> 'name' = 'shot.png'`);
   if (p) uploaded.push(p);
+
+  // Sean (Dec 2026): "it won't let me attach screenshot images or screen recording video files … from my Mac". A Mac's
+  // browser can leave a file's type blank; storage goes by it. And a screenshot copied, or dragged from its thumbnail.
+  section("From a Mac: pasted, dropped, the type left blank");
+  const box = "[data-group-thread] form textarea";
+  const sentNamed = (name) => until(() => sql(`select attachment ->> 'type' from public.chat_group_messages where group_id = ${GROUP} and attachment ->> 'name' = ${lit(name)}`) || null, { timeout: 12000 });
+  await page.ev(`(() => { const dt = new DataTransfer(); dt.items.add(new File([new Uint8Array([0, 0, 0, 20])], 'Screen Recording 2026-12-16 at 10.42.15 AM.mov', { type: '' }));
+    document.querySelector(${JSON.stringify(box)}).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+  const mov = await sentNamed("Screen Recording 2026-12-16 at 10.42.15 AM.mov");
+  check("a screen recording pasted in, its type left blank: sent, as a video", mov === "video/quicktime", mov);
+  await page.ev(`(() => { const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob(${JSON.stringify(PNG.toString("base64"))}), (c) => c.charCodeAt(0))], 'Screenshot 2026-12-16 at 10.43.01 AM.png', { type: 'application/octet-stream' }));
+    document.querySelector(${JSON.stringify(box)}).dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); })()`);
+  const dropped = await sentNamed("Screenshot 2026-12-16 at 10.43.01 AM.png");
+  check("a screenshot dropped on the message box, typed generically: sent, as a picture", dropped === "image/png", dropped);
+  for (const name of ["Screen Recording 2026-12-16 at 10.42.15 AM.mov", "Screenshot 2026-12-16 at 10.43.01 AM.png"]) {
+    const q = sql(`select attachment ->> 'path' from public.chat_group_messages where group_id = ${GROUP} and attachment ->> 'name' = ${lit(name)}`);
+    if (q) uploaded.push(q);
+  }
+  const typed = await page.ev(`document.querySelector(${JSON.stringify(box)}).value`);
+  check("…nothing typed into the message box by either", typed === "", JSON.stringify(typed));
 } finally {
   browser.close();
   sql(`delete from public.notifications where title = ${lit(TAG)} or reply_to in (select id from public.notifications where title = ${lit(TAG)})`);

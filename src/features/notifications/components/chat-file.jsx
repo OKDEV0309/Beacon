@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download, FileText, Loader2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,13 +23,17 @@ const ACCEPT = [
 // The type a browser may leave blank, from the name.
 const BY_EXT = {
   pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
-  heic: "image/heic", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", txt: "text/plain", csv: "text/csv",
+  heic: "image/heic", heif: "image/heif", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", txt: "text/plain", csv: "text/csv",
   doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   zip: "application/zip",
 };
-const typeOf = (file) => file.type || BY_EXT[String(file.name).split(".").pop()?.toLowerCase()] || "";
+const ALLOWED = new Set(Object.values(BY_EXT));
+// The type to send it as: the browser's, when it's one the bucket takes; else from the name. A Mac's browser can leave
+// a screen recording's or a dragged screenshot's blank or generic, and storage reads the file's own type, not the one
+// asked for (Sean, Dec 2026: "it won't let me attach screenshot images or screen recording video files … from my Mac").
+const typeOf = (file) => (ALLOWED.has(file.type) ? file.type : BY_EXT[String(file.name).split(".").pop()?.toLowerCase()] || "");
 
 /** "1.2 MB", "340 KB". */
 export const fileSize = (n) => {
@@ -42,14 +46,13 @@ const safeName = (name) => String(name).normalize("NFKD").replace(/[^\w.-]+/g, "
 
 /**
  * The paperclip: a file picked is uploaded, then sent (`onSend(attachment)` → true once sent). One not sent is taken
- * away again.
+ * away again. A file pasted into the message box (a screenshot copied to the clipboard) or dropped on it is sent the
+ * same way (Dec 2026).
  */
 export function AttachFile({ onSend, disabled = false }) {
   const input = useRef(null);
   const [busy, setBusy] = useState(false);
-  const pick = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
+  const sendFile = useCallback(async (file) => {
     if (!file) return;
     if (file.size > MAX_FILE_MB * 1048576) {
       toast.error(`That file is ${fileSize(file.size)}: files can be ${MAX_FILE_MB} MB at most. A long screen recording can be shared as a link.`);
@@ -57,7 +60,8 @@ export function AttachFile({ onSend, disabled = false }) {
     }
     const type = typeOf(file);
     if (!type) {
-      toast.error("That kind of file can't be sent: pictures, PDFs, Word, Excel, PowerPoint, text, ZIP and videos can.");
+      const ext = String(file.name).includes(".") ? ` (.${String(file.name).split(".").pop()})` : "";
+      toast.error(`That kind of file${ext} can't be sent: pictures, PDFs, Word, Excel, PowerPoint, text, ZIP and videos (MP4, MOV) can.`);
       return;
     }
     setBusy(true);
@@ -70,8 +74,11 @@ export function AttachFile({ onSend, disabled = false }) {
       return;
     }
     const path = `files/${login}/${crypto.randomUUID()}/${safeName(file.name)}`;
-    const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: type, upsert: false });
+    // Under the type worked out: storage goes by the file's own.
+    const body = file.type === type ? file : new File([file], file.name, { type, lastModified: file.lastModified });
+    const { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: type, upsert: false });
     if (error) {
+      console.error("[chat file]", file.name, file.type || "(no type)", "→", type, error.message);
       setBusy(false);
       toast.error(/mime|type/i.test(error.message) ? "That kind of file can't be sent." : /size|large/i.test(error.message) ? `Files can be ${MAX_FILE_MB} MB at most.` : "The file didn't upload. Try again.");
       return;
@@ -79,12 +86,53 @@ export function AttachFile({ onSend, disabled = false }) {
     const sent = await onSend({ kind: "file", path, name: file.name.slice(0, 180), size: file.size, type });
     if (!sent) supabase.storage.from(BUCKET).remove([path]).catch(() => {});
     setBusy(false);
+  }, [onSend]);
+  const pick = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    sendFile(file);
   };
+
+  // Pasted or dropped on the message box (the form the paperclip is in).
+  const ready = useRef(false);
+  ready.current = !disabled && !busy;
+  const sendRef = useRef(sendFile);
+  sendRef.current = sendFile;
+  useEffect(() => {
+    const form = input.current?.closest("form");
+    if (!form) return undefined;
+    const fileIn = (list) => [...(list ?? [])].find((f) => f && f.size >= 0) ?? null;
+    const onPaste = (e) => {
+      const file = fileIn(e.clipboardData?.files);
+      if (!file) return; // text: pasted as usual
+      e.preventDefault();
+      if (ready.current) sendRef.current(file);
+    };
+    const onDragOver = (e) => {
+      if (![...(e.dataTransfer?.types ?? [])].includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    };
+    const onDrop = (e) => {
+      const file = fileIn(e.dataTransfer?.files);
+      if (!file) return;
+      e.preventDefault();
+      if (ready.current) sendRef.current(file);
+    };
+    form.addEventListener("paste", onPaste);
+    form.addEventListener("dragover", onDragOver);
+    form.addEventListener("drop", onDrop);
+    return () => {
+      form.removeEventListener("paste", onPaste);
+      form.removeEventListener("dragover", onDragOver);
+      form.removeEventListener("drop", onDrop);
+    };
+  }, []);
   return (
     <>
       <input ref={input} type="file" accept={ACCEPT} className="hidden" onChange={pick} data-chat-file-input />
       <Button type="button" variant="ghost" size="icon" disabled={disabled || busy} onClick={() => input.current?.click()}
-        aria-label={busy ? "Uploading the file" : "Attach a file"} title={busy ? "Uploading…" : `Attach a file (${MAX_FILE_MB} MB at most)`} data-chat-attach>
+        aria-label={busy ? "Uploading the file" : "Attach a file"} title={busy ? "Uploading…" : `Attach a file (${MAX_FILE_MB} MB at most), or paste or drop one in`} data-chat-attach>
         {busy ? <Loader2 className="animate-spin" /> : <Paperclip />}
       </Button>
     </>
