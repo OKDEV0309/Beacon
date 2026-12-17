@@ -22,13 +22,15 @@ const short = (n) => (n >= 1e6 ? `$${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n 
 
 /**
  * The Sale Pipeline (Sean, Oct 2026): what the client records from our
- * appointments, like a ticker. Twelve months from the month their campaign
- * started (the project's start date), the line the premium written so far,
- * month by month; the dashed one, where the year's goal would have them by
- * then. Under it: premium written (Sold Account totals), in the pipe
- * (potential premium on those Valid-Quoting), the goal (theirs to set, or an
- * administrator's on their page), and the close ratio (sold of the valid
- * appointments). All their projects together, or one, from the list.
+ * appointments, like a ticker. From the client's start (Client since, else its
+ * first project's start: Sean, Dec 2026) to today, the line the premium written
+ * so far, month by month; the dashed one, where the year's goal would have them
+ * by then. Under it: premium written (Sold Account totals), in the pipe
+ * (potential premium on those Valid-Quoting), the goal for the year (theirs to
+ * set, or an administrator's on their page), and the close ratio: sold of every
+ * appointment held in those days that we didn't invalidate and they didn't mark
+ * Invalid or Please Reschedule, updated or not (Sean, Dec 2026). All their
+ * projects together, or one, from the list.
  *
  *   sales      getClientSales()
  *   companyId  set on an administrator's view of a client
@@ -43,15 +45,18 @@ export default function SalePipeline({ sales, companyId = null, thisMonth: month
   const [hover, setHover] = useState(null);
   const months = sales.months.length ? sales.months : Array.from({ length: 12 }, (_, i) => ({ month: i + 1, label: "", written: 0 }));
   const n = months.length;
-  // The goal is a year's: its pace drawn over a year or less.
-  const showPace = Boolean(sales.goal) && n <= 12;
+  // The goal is a calendar year's (the year the days end in): its pace drawn where the months shown are all in it, by
+  // the calendar (a twelfth a month), so a chart from the client's start in March begins at three twelfths.
+  const monthOf = (m) => Number(String(m.key ?? "").slice(5, 7)) || m.month;
+  const showPace = Boolean(sales.goal) && n <= 12 && months.every((m) => String(m.key ?? "").startsWith(`${sales.year}-`));
+  const writtenForGoal = sales.writtenYear ?? sales.written;
   // Over a year: every month's mark, a label on every few.
   const every = Math.ceil(n / 12);
   // Running total: the ticker climbs as premium is written.
   let run = 0;
   const points = months.map((m) => ({ ...m, total: (run += m.written) }));
   const shown = points.filter((p) => p.month <= thisMonth);
-  const pace = (m) => (showPace ? (sales.goal * m) / 12 : null);
+  const pace = (m) => (showPace ? (sales.goal * monthOf(months[m - 1] ?? { month: m })) / 12 : null);
   // A round top, its figures up the left (client, Nov 2026: "show the left side legends").
   // Nothing written and no goal yet: $0 to $1,000, not $0 to $4.
   const scale = niceScale(Math.max(1000, ...points.map((p) => p.total), showPace ? sales.goal : 0));
@@ -73,7 +78,7 @@ export default function SalePipeline({ sales, companyId = null, thisMonth: month
       : sales.start ? `since ${formatIso(sales.start, "month")}` : `this year (${sales.year})`, "var(--neon-emerald)", "written"],
     ["In the pipe", money(sales.pipe), "potential, still quoting", "var(--neon-blue)", "pipe"],
     ["My goal", sales.goal == null ? "Not set" : money(sales.goal),
-      sales.goal ? `${Math.round((sales.written / sales.goal) * 100)}% of it written` : "for the year", "var(--neon-amber)", "goal"],
+      sales.goal ? `${Math.round((writtenForGoal / sales.goal) * 100)}% of it written in ${sales.year}` : `for ${sales.year}`, "var(--neon-amber)", "goal"],
     ["Close ratio", `${sales.closeRatio}%`, `${sales.sold} sold of ${sales.considered}`, "var(--neon-violet)", "close"],
   ];
 
@@ -163,7 +168,7 @@ export default function SalePipeline({ sales, companyId = null, thisMonth: month
         {showPace ? (
           <p className="flex items-center gap-1.5 text-[0.7rem] text-muted-foreground">
             <span aria-hidden className="inline-block w-4 border-t-2 border-dashed" style={{ borderColor: "var(--neon-amber)" }} />
-            On pace for the goal: {short(sales.goal)} by {points.at(-1)?.label || "December"}.
+            Goal pace: {short(sales.goal)} for {sales.year}, {short(pace(n))} by the end of {points.at(-1)?.label || "the month"}.
           </p>
         ) : null}
       </div>
@@ -172,13 +177,13 @@ export default function SalePipeline({ sales, companyId = null, thisMonth: month
 }
 
 /**
- * The days shown (Sean, Dec 2026): typed or picked, back as far as the client goes (ten years); the campaign year again
- * with Reset. On the page's address as sf and st, its other params kept.
+ * The days shown (Sean, Dec 2026): typed or picked, back as far as the client goes (ten years); from the client's start
+ * again with Reset. On the page's address as sf and st, its other params kept.
  */
 function SalesRange({ sales, params }) {
   const kept = Object.entries(params ?? {}).filter(([k, v]) => !["sf", "st"].includes(k) && typeof v === "string");
   const today = todayIso();
-  // The campaign year runs on past today: shown to today.
+  // Never past today.
   const to = sales.end && sales.end < today ? sales.end : today;
   const pathname = usePathname();
   const reset = new URLSearchParams(kept).toString();
@@ -226,7 +231,7 @@ function GoalButton({ year, goal, companyId }) {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Premium goal for {year}</DialogTitle>
-            <DialogDescription>The premium you aim to write from our appointments in the twelve months from {year}&apos;s campaign start.</DialogDescription>
+            <DialogDescription>The premium you aim to write from our appointments in {year}.</DialogDescription>
           </DialogHeader>
           <form onSubmit={save} className="flex flex-col gap-4">
             <label className="flex flex-col gap-1.5 text-sm">

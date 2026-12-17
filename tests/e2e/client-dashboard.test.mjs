@@ -47,10 +47,11 @@ sql(`update public.leads set result_id = ${resultNamed("Appointment-Invalid")} w
 sql(`insert into public.insurance_details (lead_id, ultimate_xdate) values (${ids[4]}, '${month(1)}'), (${ids[5]}, '${month(1)}'), (${ids[6]}, '${month(2)}'),
   (${lastId}, '${month(1)}'), (${ids[0]}, '${month(1)}')`);
 // Three appointments set, as the client sees them (through QA): one still to come, one Valid-Quoting, one sold.
-// The quoting one with a potential premium of $50,000; the sold one written at $30,000, this month.
+// The quoting one with a potential premium of $50,000; the sold one written at $30,000, this month. The two with a
+// result held three days ago (the close ratio is over appointments held: Dec 2026).
 for (const [i, result, quoted, written] of [[0, null, null, null], [1, "valid_quoting", 50000, null], [2, "sold", 32000, 30000]]) {
   sql(`insert into public.appointments (lead_id, project_id, appt_date, appt_time, qa_status, client_result, quoted_premium, written_premium, client_result_at)
-    values (${ids[i]}, ${P1}, current_date + 3, '10:00 AM', 'passed', ${result ? lit(result) : "null"}, ${quoted ?? "null"}, ${written ?? "null"}, ${result ? "now()" : "null"})`);
+    values (${ids[i]}, ${P1}, current_date ${result ? "- 3" : "+ 3"}, '10:00 AM', 'passed', ${result ? lit(result) : "null"}, ${quoted ?? "null"}, ${written ?? "null"}, ${result ? "now()" : "null"})`);
 }
 
 // Developed: two leads (one a week and a half ago), and the sold one set as an appointment, confirmed.
@@ -106,6 +107,18 @@ try {
   check("premium written, in the pipe (potential, Valid-Quoting), and the close ratio (sold of the valid appointments)",
     /\$30,000/.test((await stat("written")) ?? "") && /\$50,000/.test((await stat("pipe")) ?? "") && /50%/.test((await stat("close")) ?? "") && /1 sold of 2/.test((await stat("close")) ?? ""),
     JSON.stringify([await stat("written"), await stat("pipe"), await stat("close")]));
+  // Sean (Dec 2026: "showing 100% 5 of 5 … This client has had 43 appts, 14 invalid"): every appointment held counts,
+  // updated or not; not one still to come, nor one marked Invalid or Please Reschedule.
+  const heldIds = [];
+  for (const result of [null, "invalid", "reschedule"]) {
+    heldIds.push(sql(`insert into public.appointments (lead_id, project_id, appt_date, appt_time, qa_status, client_result)
+      values (${ids[3]}, ${P1}, current_date - 5, '10:00 AM', 'passed', ${result ? lit(result) : "null"}) returning id`));
+  }
+  await client.go("/", 4000);
+  check("the close ratio: one held and never updated counts against it; Invalid and Please Reschedule don't",
+    /1 sold of 3/.test((await stat("close")) ?? "") && /33\.3%/.test((await stat("close")) ?? ""), await stat("close"));
+  sql(`delete from public.appointments where id in (${heldIds.join(",")})`);
+  await client.go("/", 4000);
   check("…drawn like a ticker", Boolean(await client.ev("!!document.querySelector('[data-sale-pipeline] [data-ticker]')")));
   check("…the goal not set yet", /Not set/.test((await stat("goal")) ?? ""), await stat("goal"));
   await client.click("[data-set-goal]");

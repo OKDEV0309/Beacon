@@ -169,13 +169,24 @@ try {
     && /Invalid 1/.test(results?.invalid ?? ""), JSON.stringify(results));
   const startLabel = sql(`select to_char('${startMonth}'::date, 'Mon')`);
   const months = await client.ev("[...document.querySelectorAll('[data-sale-pipeline] .mt-1.flex span')].map((s) => s.textContent)");
-  check("the Sale Pipeline starts at the campaign's start month", months?.[0] === startLabel && months.length === 12, JSON.stringify(months));
+  // From the client's start to today (Sean, Dec 2026); no Client since: its first project's start.
+  const monthsSince = (d) => Number(sql(`select (extract(year from age(date_trunc('month', '${today}'::date), date_trunc('month', '${d}'::date))) * 12
+    + extract(month from age(date_trunc('month', '${today}'::date), date_trunc('month', '${d}'::date))))::int + 1`));
+  check("the Sale Pipeline runs from the client's start (its first project's) to today", months?.[0] === startLabel && months.length === monthsSince(startMonth), JSON.stringify(months));
+  check("…from that day", (await client.ev("document.querySelector('[data-sale-pipeline]')?.dataset.saleStart")) === sql(`select ('${startMonth}'::date + 4)::text`));
   const stat = (k) => client.ev(`document.querySelector('[data-sale-stat="${k}"]')?.innerText.replace(/\\s+/g, ' ')`);
   check("…premium written from the Sold Account total", /\$12,500/.test((await stat("written")) ?? ""), await stat("written"));
   check("…a project list: all, or one", Boolean(await client.ev("!!document.querySelector('[data-sale-pipeline] button, [data-sale-pipeline] select')")));
   await client.go(`/?sp=${P2}`, 5000);
   check("one project alone: its own start, nothing written yet", /\$0/.test((await when(client, `document.querySelector('[data-sale-stat="written"]')?.innerText`)) ?? "")
-    && (await client.ev("document.querySelector('[data-sale-pipeline]')?.dataset.saleStart")) === sql(`select date_trunc('month', '${startMonth}'::date + 40)::date`));
+    && (await client.ev("document.querySelector('[data-sale-pipeline]')?.dataset.saleStart")) === sql(`select ('${startMonth}'::date + 40)::text`));
+  // Client since set (the client's start date): from it.
+  const since = sql(`select ('${startMonth}'::date - 60)::text`);
+  sql(`update public.companies set subscription_start = '${since}' where id = ${company}`);
+  await client.go("/", 5000);
+  check("Client since set: from it", (await when(client, `document.querySelector('[data-sale-pipeline]')?.dataset.saleStart`)) === since
+    && (await client.ev("document.querySelectorAll('[data-sale-pipeline] .mt-1.flex span').length")) === monthsSince(since));
+  sql(`update public.companies set subscription_start = null where id = ${company}`);
 
   // A range of days (Sean, Dec 2026: "July to July", or back several years since they started).
   const ranged = (from, to) => JSON.parse(sql(`select public.client_sales(${company}, null, '${from}', ${to ? `'${to}'` : "null"})`));
@@ -190,7 +201,7 @@ try {
   const rangeNote = (await when(client, `document.querySelector('[data-sale-stat="written"]')?.innerText.replace(/\\s+/g, ' ')`)) ?? "";
   check("on their dashboard: the range's premium, and its days under it", /\$12,500/.test(rangeNote) && new RegExp(String(Number(longAgo.slice(0, 4)))).test(rangeNote), rangeNote);
   check("…its months across", (await client.ev("document.querySelectorAll('[data-sale-pipeline] .mt-1.flex span').length")) === wide.months.length);
-  check("…the range picker and a Reset back to the campaign year", Boolean(await client.ev("!!document.querySelector('[data-sales-range] [data-range-trigger], [data-sales-range] button') && !!document.querySelector('[data-sales-range-reset]')")));
+  check("…the range picker and a Reset back to the client's start", Boolean(await client.ev("!!document.querySelector('[data-sales-range] [data-range-trigger], [data-sales-range] button') && !!document.querySelector('[data-sales-range-reset]')")));
 
   section("The client's lead page");
   await client.go(`/leads/${L1}`, 6000);

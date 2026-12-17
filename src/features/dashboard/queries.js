@@ -693,6 +693,8 @@ export async function getClientSales({ companyId = null, projectId = null, from 
     started: data?.started ?? null,
     current: data?.current == null ? null : Number(data.current),
     written: Number(data?.written ?? 0),
+    // Written in the goal's year (the days shown can run over several: from the client's start, Dec 2026).
+    writtenYear: data?.written_year == null ? null : Number(data.written_year),
     pipe: Number(data?.pipe ?? 0),
     goal: data?.goal == null ? null : Number(data.goal),
     sold,
