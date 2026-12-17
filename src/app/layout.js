@@ -11,6 +11,7 @@ import { getCurrentUser } from "@/lib/server/session";
 import { getBusinessTimeZone } from "@/lib/server/business-day";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -63,6 +64,7 @@ export default async function RootLayout({ children }) {
         {/* The gem cursor, on every page (Appearance can turn it off). */}
         <CursorFollower />
         <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );
