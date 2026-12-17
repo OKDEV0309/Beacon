@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 100 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 101 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000, 20270529100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -8501,5 +8501,49 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.seen_of(bigint[]) from public, anon;
 grant execute on function public.seen_of(bigint[]) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270529100000_chat_file_replies.sql
+-- ==============================================================================================================
+
+-- Files in a direct-message reply, again (Dec 2026: a screenshot pasted into a reply: "That can't be sent").
+--
+-- 20270425100000_chat_files.sql taught reply_to_notification() the file attachment by finding its exact text; where
+-- the function read even slightly otherwise it only warned and went on, and a reply with a file was refused ("That
+-- can't be sent") though the file had uploaded. Group chats and a first message (chat_group_send, chat_send_first) are
+-- written out whole and were never affected.
+--
+-- Here the same change, found by pattern rather than exact text, saying what it found (NOTICE):
+--   "chat file replies: already" / "chat file replies: added" / a WARNING if it can't tell where.
+--
+-- Safe to run more than once.
+
+do $$
+declare
+  def text;
+  fixed text;
+begin
+  for def in select pg_get_functiondef(p.oid) from pg_proc p
+              where p.proname = 'reply_to_notification' and p.pronamespace = 'public'::regnamespace loop
+    if def ~ 'v_kind\s*=\s*''file''' then
+      raise notice 'chat file replies: already';
+      continue;
+    end if;
+    if def !~ 'v_kind' or def !~ 'v_att' or def !~ '\n\s*elsif\s+p_attachment\s+is\s+not\s+null\s+then' then
+      raise warning 'chat file replies: reply_to_notification is not as expected (no v_kind / v_att / "elsif p_attachment is not null"); not changed';
+      continue;
+    end if;
+    -- Before the "anything else can't be sent", a file: checked as a file in chat is.
+    fixed := regexp_replace(def, '(\n\s*elsif\s+p_attachment\s+is\s+not\s+null\s+then)',
+      E'\n  -- A file (Dec 2026): a picture, a PDF, a document or a short video.\n'
+      || E'  elsif v_kind = ''file'' then\n    v_att := public.chat_file_attachment(p_attachment);\\1');
+    -- What the message says in the bell for a file ("📎 name"), where it says one for a voice message or a GIF.
+    fixed := regexp_replace(fixed, '(when\s+''gif''\s+then\s+''GIF'')(\s+end)', E'\\1 when ''file'' then ''📎 '' || (v_att ->> ''name'')\\2');
+    execute fixed;
+    raise notice 'chat file replies: added';
+  end loop;
+end $$;
 
 notify pgrst, 'reload schema';
