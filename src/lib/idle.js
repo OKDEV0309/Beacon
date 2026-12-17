@@ -19,8 +19,16 @@ export const IDLE_CHOICES = [[0, "Never"], [15, "15 minutes"], [30, "30 minutes"
 export const IDLE_ROLES = [["manager", "Account managers"], ["agent", "Agents"], ["client", "Clients"]];
 /** The warning shows this long before the end. */
 export const IDLE_WARNING_MINUTES = 2;
-/** The server allows this much more: the browser reports activity once a minute at most. */
-export const IDLE_GRACE_MINUTES = 2;
+/**
+ * The server allows this much more: the browser reports activity every few minutes at most (IDLE_PING_MINUTES), and a
+ * page opened stamps it too (the proxy), so the time it holds can be that far behind.
+ */
+export const IDLE_GRACE_MINUTES = 5;
+/**
+ * How often the browser tells the server it is in use, at most (Dec 2026: once a minute had been a request a minute
+ * for everyone working, most of the hosting plan's work after the dashboards'). Within IDLE_GRACE_MINUTES.
+ */
+export const IDLE_PING_MINUTES = 5;
 /** `${last activity, ms}.${limit, minutes}.${auth session id}`, httpOnly. */
 export const IDLE_COOKIE = "lh_idle";
 

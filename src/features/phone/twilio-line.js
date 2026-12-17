@@ -10,6 +10,10 @@
 
 import { toast } from "sonner";
 import { callRecorder } from "@/features/phone/call-recorder";
+import { createClient } from "@/lib/supabase/client";
+
+// How often a registered phone says it can take calls (the voice webhook rings those seen in the last 12 minutes).
+const HERE_MS = 4 * 60_000;
 
 // What the server says with each token: whether every call is recorded (Settings, Nov 2026).
 const settings = { recordAll: false };
@@ -93,19 +97,37 @@ export async function createTwilioLine() {
   });
 
   // Whether calls coming in can ring this browser: { receiving, problem }. Only a browser registered with
-  // Twilio is rung; once it is, the server counts this person in (phone_presence), and again with each new token.
+  // Twilio is rung; once it is, this person is counted in (phone_presence), and again every few minutes while it
+  // stays registered: straight with the database (phone_here(), 20270531100000; Dec 2026, the hosting plan's CPU), or
+  // through the server where that isn't there yet.
   let status = { receiving: false, problem: null };
   const setStatus = (next) => {
     status = next;
     onStatus.forEach((h) => h(status));
   };
-  const present = () =>
-    fetch("/api/phone/token", { method: "POST" })
-      .then((r) => (r.ok ? null : r.json().then((d) => Promise.reject(new Error(d?.error || `HTTP ${r.status}`)))))
-      .then(
-        () => setStatus({ receiving: true, problem: null }),
-        (err) => setStatus({ receiving: false, problem: err.message || "Calls in could not be turned on for you." })
-      );
+  const supabase = createClient();
+  let direct = true;
+  const sayHere = async () => {
+    if (direct) {
+      const { error } = await supabase.rpc("phone_here");
+      if (!error) return;
+      if (error.code !== "PGRST202") throw new Error(error.message);
+      direct = false; // not on this database yet
+    }
+    const r = await fetch("/api/phone/token", { method: "POST" });
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || `HTTP ${r.status}`);
+  };
+  let hereTimer = null;
+  const present = () => {
+    clearInterval(hereTimer);
+    hereTimer = setInterval(() => {
+      if (device.state === "registered") sayHere().catch(() => {});
+    }, HERE_MS);
+    return sayHere().then(
+      () => setStatus({ receiving: true, problem: null }),
+      (err) => setStatus({ receiving: false, problem: err.message || "Calls in could not be turned on for you." })
+    );
+  };
 
   // A call over, hung up at the other end, cancelled while ringing, or failed: the phone is told once.
   const ended = (id) => {
@@ -258,6 +280,7 @@ export async function createTwilioLine() {
       call?.reject();
     },
     destroy() {
+      clearInterval(hereTimer);
       onRing.clear();
       onEnd.clear();
       onAnswer.clear();

@@ -6,7 +6,7 @@ import { LogOut, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { IDLE_MINUTES, IDLE_WARNING_MINUTES, idleSpan } from "@/lib/idle";
+import { IDLE_MINUTES, IDLE_PING_MINUTES, IDLE_WARNING_MINUTES, idleSpan } from "@/lib/idle";
 import { isNetworkError } from "@/lib/reach";
 
 // Shared by every tab: activity in any of them keeps all of them signed in,
@@ -15,7 +15,8 @@ const ACTIVITY_KEY = "lighthouse-last-activity";
 const SIGNED_OUT_KEY = "lighthouse-idle-signed-out";
 // "lighthouse:activity": the phone, while a call is on or ringing (no hands on the mouse, but working).
 const EVENTS = ["pointerdown", "keydown", "wheel", "touchstart", "mousemove", "scroll", "lighthouse:activity"];
-const PING_EVERY_MS = 60_000;
+// The server is told every few minutes at most; a page opened tells it too (proxy.js).
+const PING_EVERY_MS = IDLE_PING_MINUTES * 60_000;
 
 const readShared = () => {
   try {
@@ -36,7 +37,7 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).p
  * (lib/idle.js): a pointer, a key, a scroll in any tab counts. Two minutes
  * before, it asks "Still there?" with a countdown; Stay signed in (or any
  * activity) carries on. While they are active it tells the server, at most
- * once a minute, so a session left behind ends there too.
+ * every few minutes (IDLE_PING_MINUTES; a page opened does too), so a session left behind ends there too.
  */
 export default function IdleGuard() {
   const path = usePathname();

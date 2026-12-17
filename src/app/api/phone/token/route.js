@@ -7,7 +7,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 export const dynamic = "force-dynamic";
 
 // How long a calling token lasts; the browser fetches the next shortly before (twilio-line.js).
-const TTL = 600;
+// An hour: renewed shortly before it runs out (Twilio's tokenWillExpire). Being counted in for calls no longer rides on
+// it (phone_here(), every few minutes; Dec 2026: every 10 minutes from every open phone had been the server's work).
+const TTL = 3600;
 
 /**
  * The phone's calling token, for the Twilio line in this browser: who it is

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Send, Loader2, MessageSquare, UserX, Reply, SmilePlus, Smile, X, ArrowUpRight, Check, CheckCheck, Clock, Trash2 } from "lucide-react";
 import { useGrowingBox } from "@/lib/growing-box";
@@ -71,7 +70,6 @@ function snippet(m) {
 const recordLink = (link) => typeof link === "string" && /^\/(?![/\\])/.test(link) && /\/\d+(?=$|[/?#])|[?&][a-z_]+=\d+(?=$|&|#)/i.test(link);
 
 export default function NotificationThread({ anchorId, anchorUnread, person, messages: initial, chatTo = null, listClassName = null }) {
-  const router = useRouter();
   const mounted = useMounted();
   const { user } = useRole();
   const me = user?.id ?? null;
@@ -217,14 +215,16 @@ export default function NotificationThread({ anchorId, anchorUnread, person, mes
       }
     };
     pollRef.current = poll;
-    const onFocus = () => router.refresh();
+    // Back to the window: one read of what changed, straight from the database (Dec 2026: it had been the whole page
+    // drawn again on the server, the dashboard's every card, each time the window came back into focus).
+    const onFocus = () => poll();
     window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
       pollRef.current = null;
       window.removeEventListener("focus", onFocus);
     };
-  }, [me, person.id, router]);
+  }, [me, person.id]);
 
   /** Send a message (text, or a voice message or GIF); whether it went. */
   const deliver = ({ body = "", attachment = null }) => new Promise((resolve) => {

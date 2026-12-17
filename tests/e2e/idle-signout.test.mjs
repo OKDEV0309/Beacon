@@ -52,6 +52,19 @@ try {
   check("the server ends it on the next page, and says why", (await again.path()) === "/login" && /without activity/i.test(await again.text()), await again.url());
   check("…bringing them back where they were once they sign in", /next=%2Fwork/.test(await again.url()), await again.url());
 
+  // Dec 2026: the browser tells the server every five minutes at most; a page opened in between keeps its clock too.
+  section("A page opened counts");
+  const moving = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 1280, height: 900 });
+  await moving.go("/", 4000);
+  const first = await until(() => idleCookie(moving));
+  const movingSid = first.value.split(".").slice(1).join(".");
+  await moving.send("Network.setCookie", { ...first, value: `${minutesAgo(10)}.${movingSid}`, url: "http://localhost:3000/" });
+  // Within the app (a link, no reload): the page asks the server for /work, and nothing else is sent.
+  await moving.ev(`document.querySelector('a[href="/work"]').click()`);
+  await until(async () => (await moving.path()) === "/work" || null, { timeout: 10000 });
+  const after = await until(async () => { const c = await idleCookie(moving); return c && Number(c.value.split(".")[0]) > Date.now() - 60_000 ? c : null; }, { timeout: 8000 });
+  check("a page opened within the app keeps the server's clock, without the browser telling it", Boolean(after), (await idleCookie(moving))?.value);
+
   section("Administrators");
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1280, height: 900 });
   await admin.go("/", 4000);

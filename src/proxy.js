@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_ID_HEADER, supabaseConfigProblem } from "@/lib/supabase/config";
 import { supabaseFetch } from "@/lib/supabase/fetch";
-import { IDLE_COOKIE, idleExpired, idleLimitOf, sessionIdOf } from "@/lib/idle";
+import { IDLE_COOKIE, idleCookieValue, idleExpired, idleLimitOf, sessionIdOf } from "@/lib/idle";
 
 // Open without a session: signing in, the browser's push worker (fetched again
 // by the browser on its own), and push delivery, which the database calls
@@ -160,9 +160,11 @@ export async function proxy(request) {
   // lib/idle.js): the browser normally signs them out at 30 minutes; this
   // catches a laptop closed or a browser reopened later. Only this session ends.
   const idle = request.cookies.get(IDLE_COOKIE)?.value;
+  let stamp = null;
   if (user && idle) {
     const { data: { session } } = await supabase.auth.getSession();
-    if (idleExpired(idle, sessionIdOf(session?.access_token))) {
+    const sid = sessionIdOf(session?.access_token);
+    if (idleExpired(idle, sid)) {
       await supabase.auth.signOut({ scope: "local" }).catch(() => {});
       const url = request.nextUrl.clone();
       url.pathname = "/login";
@@ -175,6 +177,12 @@ export async function proxy(request) {
       response.cookies.delete(IDLE_COOKIE);
       return response;
     }
+    // A page opened is activity: its time kept now (Dec 2026), so the browser need tell the server only every few
+    // minutes between pages (IdleGuard). Not a prefetch, an API call or an action: some of those come by themselves.
+    const opened = request.method === "GET" && !pathname.startsWith("/api/") && !request.headers.has("next-action")
+      && !request.headers.has("next-router-prefetch") && request.headers.get("purpose") !== "prefetch";
+    const at = Number(/^(\d+)\./.exec(idle)?.[1]) || 0;
+    if (opened && sid && Date.now() - at > 60_000) stamp = idleCookieValue(sid, Date.now(), idleLimitOf(idle));
   }
 
   if (user && !needsCode && (pathname === "/login" || pathname === "/setup")) {
@@ -192,6 +200,11 @@ export async function proxy(request) {
 
   const response = NextResponse.next({ request: { headers } });
   refreshed.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+  if (stamp) {
+    response.cookies.set(IDLE_COOKIE, stamp, {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 60 * 60 * 24,
+    });
+  }
   return response;
 }
 

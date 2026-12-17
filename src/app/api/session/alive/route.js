@@ -7,8 +7,8 @@ import { IDLE_COOKIE, idleCookieValue, idleLimitFor, sessionIdOf } from "@/lib/i
 export const dynamic = "force-dynamic";
 
 /**
- * The browser says the person is using Lighthouse (IdleGuard, at most once
- * a minute while they are): the time is kept in the idle cookie for this
+ * The browser says the person is using Lighthouse (IdleGuard, at most every
+ * few minutes while they are, IDLE_PING_MINUTES): the time is kept in the idle cookie for this
  * session, with its role's limit from Settings, which the proxy checks on
  * every request. Returns the limit in minutes, or null for a role without
  * one (the cookie is then removed).
