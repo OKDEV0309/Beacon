@@ -10,10 +10,17 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { getWorkProjects, getFollowUps, getMyAssignedProjectIds } from "@/features/work/queries";
 import { getCurrentUser } from "@/lib/server/session";
 import ProjectInfoGlance from "@/features/project-info/components/project-info-glance";
+import ConfirmRange from "@/features/work/components/confirm-range";
+import { getBusinessTimeZone } from "@/lib/server/business-day";
+import { addDays, formatRange, todayIn } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
 
 const typeTone = { DBDV: "cyan", APPT: "violet" };
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+// The appointments to confirm listed to begin with: today and the next three days (Sean, Dec 2026), so a Friday still
+// reaches Monday's.
+const SOON_DAYS = 3;
 
 /**
  * My Projects: where an account manager starts the day. Their projects, with
@@ -23,13 +30,24 @@ const typeTone = { DBDV: "cyan", APPT: "violet" };
  * every project showed, the new ones with no list or manager among them);
  * every project is under Projects.
  */
-export default async function WorkPage() {
-  const [me, everyOne, followUps, assigned] = await Promise.all([getCurrentUser(), getWorkProjects(), getFollowUps(), getMyAssignedProjectIds()]);
+export default async function WorkPage({ searchParams }) {
+  const sp = await searchParams;
+  const [me, everyOne, followUps, assigned, tz] = await Promise.all([getCurrentUser(), getWorkProjects(), getFollowUps(), getMyAssignedProjectIds(), getBusinessTimeZone()]);
   const admin = me?.role === "admin";
   // An administrator sees every project in work_projects(): here, only those they are assigned to, as a manager does.
   const projects = admin ? everyOne.filter((p) => assigned.has(p.id)) : everyOne;
   const namesLeft = projects.reduce((s, p) => s + p.namesLeft, 0);
   const workedToday = projects.filter((p) => p.worked === "Today").length;
+
+  // Which appointments to confirm are listed: the next few days to begin with, all of them (?ca=1), or days chosen
+  // (?cf=&ct=). The tile still counts every one.
+  const today = todayIn(tz);
+  const cf = ISO.test(sp?.cf ?? "") ? sp.cf : null;
+  const ct = ISO.test(sp?.ct ?? "") ? sp.ct : null;
+  const confirmView = sp?.ca === "1" ? "all" : cf ? "range" : "soon";
+  const [showFrom, showTo] = confirmView === "range" ? (ct && ct < cf ? [ct, cf] : [cf, ct ?? cf])
+    : confirmView === "soon" ? [today, addDays(today, SOON_DAYS)] : [null, null];
+  const shown = confirmView === "all" ? followUps : followUps.filter((f) => f.date >= showFrom && f.date <= showTo);
 
   const tiles = [
     { label: "My Projects", value: String(projects.length), note: "assigned to you",
@@ -60,9 +78,19 @@ export default async function WorkPage() {
 
         {followUps.length ? (
           <Card>
-            <SectionHeader label="Appointments to Confirm" icon={CalendarCheck} />
+            <SectionHeader wrap label="Appointments to Confirm" icon={CalendarCheck}
+              action={<ConfirmRange view={confirmView} from={showFrom} to={showTo} />} />
+            <p className="px-5 pt-2 text-xs text-muted-foreground" data-confirm-shown>
+              Showing {shown.length} of {followUps.length}
+              {confirmView === "all" ? " (all of them)" : ` · ${formatRange(showFrom, showTo)}`}
+            </p>
+            {shown.length ? null : (
+              <p className="px-5 py-4 text-sm text-muted-foreground" data-confirm-none>
+                None to confirm {confirmView === "soon" ? "in the next 3 days" : "in those days"}. The rest are under All.
+              </p>
+            )}
             <ul className="divide-y divide-[var(--panel-border)]">
-              {followUps.map((f) => (
+              {shown.map((f) => (
                 <li key={f.id} data-list-row>
                   {/* The company and who to call; then the project, its time zone, when it was set and when it is (Sean, Oct 2026). */}
                   <Link href={`/leads/${f.leadId}?project=${f.projectId}`}

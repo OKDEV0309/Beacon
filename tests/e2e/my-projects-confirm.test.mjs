@@ -89,6 +89,19 @@ try {
   section("Moved, then confirmed");
   sql(`update public.appointments set appt_date = appt_date + 2 where id = ${APPT_ID}`);
   check("moved: the reminder moves with it", reminder() === sql(`select ('${DAY}'::date + 1)::text || ' 09:00'`), reminder());
+
+  section("Only the next 3 days to begin with");
+  // Sean (Dec 2026): "the list is too long for managers to scroll through… only include the next 3 days as the
+  // default… (and they can filter the date range if needed)". Now 5 days off.
+  await sean.go("/work", 4000);
+  check("5 days off: not listed to begin with", !(await followUp()), await sean.ev(`document.querySelector('[data-confirm-shown]')?.textContent`));
+  check("…Next 3 days chosen", (await sean.ev(`document.querySelector('[data-confirm-range]')?.dataset.confirmRange`)) === "soon");
+  await sean.click("[data-confirm-range-all]");
+  check("All: listed", Boolean(await until(followUp, { timeout: 10000 })));
+  const moved = sql(`select appt_date::text from public.appointments where id = ${APPT_ID}`);
+  await sean.go(`/work?cf=${moved}&ct=${moved}`, 4000);
+  check("its own day chosen: listed", Boolean(await until(followUp, { timeout: 10000 })));
+  check("…the range picker showing it", (await sean.ev(`document.querySelector('[data-confirm-range]')?.dataset.confirmRange`)) === "range");
   sql(`update public.appointments set confirmed_at = now() where id = ${APPT_ID}`);
   check("confirmed: no reminder left", reminder() === "");
 } finally {

@@ -76,9 +76,12 @@ function TypedDay({ label, value, onCommit, onEnter, max, today, dataKey }) {
  *   maxDays   the longest span allowed
  *   max       the last day that can be chosen ("today" for the viewer's today)
  *   active    draws the trigger as the current choice
+ *   quick     the one-click ranges, [label, (today) => [from, to]], in place of the usual ones (looking back);
+ *             a list looking ahead, say (the appointments to confirm, Dec 2026)
+ *   ahead     the calendar opens on this month and the next (the chosen first day's), not the last and this
  */
 export default function DateRangePicker({
-  fromName = "from", toName = "to", defaultFrom, defaultTo, max, maxDays = 366, active = false, className,
+  fromName = "from", toName = "to", defaultFrom, defaultTo, max, maxDays = 366, active = false, quick = QUICK, ahead = false, className,
 }) {
   const today = todayIso();
   const hi = max === "today" ? today : max || null;
@@ -86,7 +89,7 @@ export default function DateRangePicker({
   const [draft, setDraft] = useState(range);
   const [hover, setHover] = useState(null);
   const [open, setOpen] = useState(false);
-  const [month, setMonth] = useState(() => monthStart(addMonths(defaultTo ?? today, -1)));
+  const [month, setMonth] = useState(() => (ahead ? monthStart(defaultFrom ?? today) : monthStart(addMonths(defaultTo ?? today, -1))));
   const [wide, setWide] = useState(true);
   const hiddenFrom = useRef(null);
 
@@ -104,7 +107,7 @@ export default function DateRangePicker({
     if (o) {
       setDraft(range);
       setHover(null);
-      setMonth(monthStart(wide ? addMonths(range.to ?? today, -1) : range.to ?? today));
+      setMonth(ahead ? monthStart(range.from ?? today) : monthStart(wide ? addMonths(range.to ?? today, -1) : range.to ?? today));
     }
   };
 
@@ -159,7 +162,7 @@ export default function DateRangePicker({
       <PopoverContent className="w-auto max-w-[calc(100vw-1rem)]" aria-label="Choose a date range">
         <div className="flex flex-col gap-4 sm:flex-row">
           <ul className="flex flex-wrap gap-1.5 sm:w-32 sm:flex-col sm:gap-0.5 sm:border-r sm:border-[var(--panel-border)] sm:pr-3">
-            {QUICK.map(([label, make]) => {
+            {quick.map(([label, make]) => {
               const [from, to] = make(today);
               const current = draft.from === from && draft.to === to;
               return (
