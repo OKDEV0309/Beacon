@@ -8,8 +8,7 @@ import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ConfirmDialog from "@/components/shared/confirm-dialog";
-import SignatureLogo from "@/components/brand/signature-logo";
-import LighthouseMark from "@/components/brand/logo-mark";
+import SignatureLogo, { SignatureSphere } from "@/components/brand/signature-logo";
 import { navGroups, ROLES, showsItem } from "@/lib/nav";
 import { useRole } from "@/components/layout/role-provider";
 import { forgetPushThenSubmit } from "@/features/notifications/desktop";
@@ -120,7 +119,9 @@ export default function SidebarNav({ onNavigate, forceExpanded = false }) {
       {/* brand + collapse control */}
       {collapsed ? (
         <div className="flex flex-col items-center px-2 py-5">
-          {/* The logo itself is the expand control when the rail is collapsed. */}
+          {/* The logo itself is the expand control when the rail is collapsed: the
+              sphere of the logo above, in its blues (Dec 2026: it was the old
+              blue-and-purple mark), with the same soft shadow. */}
           <button
             type="button"
             onClick={toggle}
@@ -128,7 +129,7 @@ export default function SidebarNav({ onNavigate, forceExpanded = false }) {
             title="Expand sidebar"
             className="group rounded-xl outline-none transition-transform duration-150 hover:scale-105 focus-visible:ring-2 focus-visible:ring-primary/60 active:scale-95"
           >
-            <LighthouseMark className="size-9 transition-[filter] duration-150 group-hover:drop-shadow-[0_0_10px_var(--primary)]" />
+            <SignatureSphere className="size-9 drop-shadow-[0.8px_1.2px_1px_rgb(0_0_0/0.35)] transition-[filter] duration-150 group-hover:drop-shadow-[0_0_10px_var(--primary)]" />
           </button>
         </div>
       ) : (
