@@ -2,8 +2,9 @@
  * A PDF opens in Lighthouse's own viewer (Dec 2026), not the browser's: its
  * pages drawn one under another at the window's width, with the page number
  * (typed to jump), zoom, fit to width, turn, find (the words marked) and
- * print; Esc in Find closes the Find, not the file; a file that isn't a
- * readable PDF says so, with Download still there.
+ * print; Esc in Find closes the Find, not the file; a file it can't read
+ * is shown in the browser's own viewer instead, as before, and why it
+ * couldn't is kept in client_errors.
  *
  * Removes everything it made.
  *
@@ -128,9 +129,12 @@ try {
   await admin.click(`${viewer} button`, "Close");
   await until(() => ev(`!document.querySelector('[data-file-viewer]')`));
 
-  section("A file that isn't a readable PDF");
+  section("A file it can't read");
   await admin.click("[data-document-link]", "broken.pdf");
-  check("says it can't be shown, to download it", Boolean(await until(() => ev(`!!document.querySelector('[data-file-viewer="${broken}"] [data-pdf-broken]')`), { timeout: 15000 })));
+  check("is shown in the browser's own viewer instead", Boolean(await until(() => ev(`document.querySelector('[data-file-viewer="${broken}"] iframe[data-file-frame]')?.getAttribute('src') === '/api/files/${broken}'`), { timeout: 15000 }))
+    && !(await ev(`!!document.querySelector('[data-file-viewer="${broken}"] [data-pdf-viewer]')`)));
+  const why = await until(() => sql(`select message || ' | ' || component from public.client_errors where message like ${lit(`PDF viewer couldn't read /api/files/${broken}:%`)} limit 1`) || null);
+  check("…why it couldn't kept in client_errors, with how the file starts", /bytes, starting "%PDF-1\.4/.test(why ?? ""), why);
   check("…with Download there", (await ev(`document.querySelector('[data-file-viewer="${broken}"] [data-file-download]')?.getAttribute('href')`)) === `/api/files/${broken}?download=1`);
 
   section("On a phone");
@@ -149,6 +153,7 @@ try {
 } finally {
   browser.close();
   await storage.remove(paths);
+  sql(`delete from public.client_errors where message like ${lit(`PDF viewer couldn't read /api/files/${broken}:%`)}`);
   sql(`delete from public.documents where id in (${good}, ${broken})`);
   sql(`delete from public.leads where id = ${lead}`);
   sql(`delete from public.projects where id = ${project}`);

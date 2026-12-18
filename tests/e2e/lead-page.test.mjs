@@ -189,8 +189,9 @@ try {
   check("…and downloaded, under its own name, when asked", /download=policy\.pdf/.test(saved.headers.get("location") ?? ""), saved.headers.get("location"));
   await sean.click(`[data-file="${fileId}"] [data-file-open]`);
   const viewer = `[data-file-viewer="${fileId}"]`;
-  // Lighthouse's own PDF viewer since Dec 2026 (tests/e2e/pdf-viewer.test.mjs).
-  check("its name opens it in Lighthouse's viewer", Boolean(await until(() => sean.ev(`!!document.querySelector('${viewer} [data-pdf-viewer]')`))));
+  // Lighthouse's own PDF viewer since Dec 2026, or the browser's for a file it
+  // can't read, as this one (tests/e2e/pdf-viewer.test.mjs).
+  check("its name opens it in Lighthouse's viewer", Boolean(await until(() => sean.ev(`!!document.querySelector('${viewer} :is([data-pdf-viewer], iframe[data-file-frame])')`))));
   check("…with Open in new tab and Download beside it", (await sean.ev(`[document.querySelector('${viewer} [data-file-open-tab]')?.getAttribute('href'), document.querySelector('${viewer} [data-file-open-tab]')?.target,
     document.querySelector('${viewer} [data-file-download]')?.getAttribute('href')].join(' ')`)) === `/api/files/${fileId} _blank /api/files/${fileId}?download=1`);
   await shot("file-viewer");

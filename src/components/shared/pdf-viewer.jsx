@@ -21,6 +21,10 @@ import "./pdf-viewer.css";
  *
  *   src     where the file is read from (/api/files/<id>)
  *   name    the file's name, for the print window
+ *   onFail  called when PDF.js can't read the file (the file viewer then
+ *           shows it in the browser's own viewer, as before); without it,
+ *           the viewer says so. Either way the reason is told to the server
+ *           (client_errors), so a file that fails can be looked into.
  */
 
 const ASSETS = "/pdfjs/";
@@ -64,7 +68,31 @@ function pageAt(tops, y) {
 
 const clampZoom = (z) => Math.min(ZOOMS.at(-1), Math.max(ZOOMS[0], z));
 
-export default function PdfViewer({ src, name }) {
+// Why a file couldn't be read, kept in client_errors: the error, how big the
+// file came, and how it starts ("%PDF-1.7", or "<html" for a page that isn't
+// a PDF at all).
+function report(error, src, got) {
+  try {
+    const start = got ? Array.from(got.head, (b) => (b >= 32 && b < 127 ? String.fromCharCode(b) : ".")).join("") : null;
+    fetch("/api/client-errors", {
+      method: "POST",
+      keepalive: true,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        path: location.pathname + location.search,
+        message: `PDF viewer couldn't read ${src}: ${error?.name ?? "Error"}: ${error?.message ?? error}`,
+        stack: error?.stack ?? null,
+        component: `pdf-viewer ${got ? `${got.size} bytes, starting "${start}"` : "nothing fetched"}`,
+      }),
+    }).catch(() => {});
+  } catch {
+    // Never let the report stand in the way of the fallback.
+  }
+}
+
+export default function PdfViewer({ src, name, onFail }) {
+  const failed = useRef(onFail);
+  failed.current = onFail;
   const [doc, setDoc] = useState(null);
   const [sizes, setSizes] = useState([]); // each page's size at 100%
   const [status, setStatus] = useState("loading"); // loading | ready | password | wrong-password | broken
@@ -90,6 +118,7 @@ export default function PdfViewer({ src, name }) {
   useEffect(() => {
     let gone = false;
     let task = null;
+    let got = null;
     setStatus("loading");
     setDoc(null);
     setSizes([]);
@@ -102,6 +131,8 @@ export default function PdfViewer({ src, name }) {
         if (!res.ok) throw new Error(`The file couldn't be fetched (${res.status}).`);
         const data = new Uint8Array(await res.arrayBuffer());
         if (gone) return;
+        // Copied: PDF.js takes the bytes themselves to its worker.
+        got = { size: data.length, head: data.slice(0, 12) };
         bytes.current = new Blob([data], { type: "application/pdf" });
         task = pdfjs.getDocument({
           data,
@@ -129,7 +160,9 @@ export default function PdfViewer({ src, name }) {
       } catch (e) {
         if (gone) return;
         console.warn("PDF viewer:", e);
-        setStatus("broken");
+        report(e, src, got);
+        if (failed.current) failed.current(e);
+        else setStatus("broken");
       }
     })();
     return () => {
