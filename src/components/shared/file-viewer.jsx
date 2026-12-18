@@ -30,13 +30,8 @@ export default function FileViewer({ file, open: shown, onOpenChange }) {
   const href = fileHref(file.id);
   const download = fileHref(file.id, { download: true });
   const [loaded, setLoaded] = useState(false);
-  // A PDF Lighthouse's viewer couldn't read: shown in the browser's own.
-  const [plain, setPlain] = useState(false);
   useEffect(() => {
-    if (open) {
-      setLoaded(false);
-      setPlain(false);
-    }
+    if (open) setLoaded(false);
   }, [open]);
 
   return (
@@ -49,9 +44,9 @@ export default function FileViewer({ file, open: shown, onOpenChange }) {
           {file.about ? <DialogDescription className="truncate">{file.about}</DialogDescription> : null}
         </DialogHeader>
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-[var(--panel-border)] bg-muted/30">
-          {kind === "pdf" && !plain ? (
-            open ? <PdfViewer src={href} name={file.name} onFail={() => setPlain(true)} /> : null
-          ) : kind === "text" || kind === "pdf" ? (
+          {kind === "pdf" ? (
+            open ? <PdfViewer src={href} name={file.name} /> : null
+          ) : kind === "text" ? (
             <iframe src={href} title={file.name} onLoad={() => setLoaded(true)} className="size-full bg-white" data-file-frame />
           ) : kind === "image" ? (
             <div className="flex size-full items-center justify-center overflow-auto p-3">
@@ -70,7 +65,7 @@ export default function FileViewer({ file, open: shown, onOpenChange }) {
               <Button asChild><a href={download} data-file-download><Download /> Download</a></Button>
             </div>
           )}
-          {kind && (kind !== "pdf" || plain) && !loaded ? (
+          {kind && kind !== "pdf" && !loaded ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
               <Loader2 className="size-6 animate-spin text-muted-foreground" />
             </div>

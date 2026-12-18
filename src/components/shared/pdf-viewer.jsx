@@ -21,10 +21,10 @@ import "./pdf-viewer.css";
  *
  *   src     where the file is read from (/api/files/<id>)
  *   name    the file's name, for the print window
- *   onFail  called when PDF.js can't read the file (the file viewer then
- *           shows it in the browser's own viewer, as before); without it,
- *           the viewer says so. Either way the reason is told to the server
- *           (client_errors), so a file that fails can be looked into.
+ *
+ * A file it can't read says "The file could not be opened." (Dec 2026: the
+ * browser's own viewer, tried first, showed such a file as a blank page), and
+ * why is told to the server (client_errors), so it can be looked into.
  */
 
 const ASSETS = "/pdfjs/";
@@ -90,9 +90,7 @@ function report(error, src, got) {
   }
 }
 
-export default function PdfViewer({ src, name, onFail }) {
-  const failed = useRef(onFail);
-  failed.current = onFail;
+export default function PdfViewer({ src, name }) {
   const [doc, setDoc] = useState(null);
   const [sizes, setSizes] = useState([]); // each page's size at 100%
   const [status, setStatus] = useState("loading"); // loading | ready | password | wrong-password | broken
@@ -161,8 +159,7 @@ export default function PdfViewer({ src, name, onFail }) {
         if (gone) return;
         console.warn("PDF viewer:", e);
         report(e, src, got);
-        if (failed.current) failed.current(e);
-        else setStatus("broken");
+        setStatus("broken");
       }
     })();
     return () => {
@@ -376,8 +373,9 @@ export default function PdfViewer({ src, name, onFail }) {
 
   return (
     <div ref={root} className="flex size-full flex-col bg-muted/40" data-pdf-viewer={status}>
-      {/* On a phone the bar keeps to one row: Turn, a desk's need, is left off. */}
-      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--panel-border)] bg-background/80 px-2 py-1.5 text-sm" role="toolbar" aria-label="PDF">
+      {/* On a phone the bar keeps to one row: Turn, a desk's need, is left off.
+          None for a file that couldn't be opened: nothing in it to work. */}
+      <div hidden={status === "broken"} className="flex flex-wrap [&[hidden]]:hidden items-center gap-1 border-b border-[var(--panel-border)] bg-background/80 px-2 py-1.5 text-sm" role="toolbar" aria-label="PDF">
         <form className="flex items-center gap-1.5" onSubmit={(e) => {
           e.preventDefault();
           const n = Number(typed);
@@ -458,7 +456,8 @@ export default function PdfViewer({ src, name, onFail }) {
         ) : (
           <div className="flex size-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground" data-pdf-broken>
             <FileWarning className="size-10 opacity-50" aria-hidden />
-            <p>This PDF couldn&apos;t be shown here. Download it to open it on your computer.</p>
+            <p className="font-medium text-foreground">The file could not be opened.</p>
+            <p>It may be damaged, or not a PDF. Download it to try it on your computer.</p>
           </div>
         )}
       </div>
