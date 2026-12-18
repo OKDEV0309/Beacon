@@ -7,13 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useDialogOpen } from "@/components/shared/row-edit-context";
 import { extensionOf, fileHref, fileKind } from "@/lib/files";
+import PdfViewer from "@/components/shared/pdf-viewer";
 
 /**
  * A kept file shown in Lighthouse itself, rather than downloaded (Oct 2026):
- * a PDF in the browser's own viewer (its pages, zoom, print and save), a
- * picture or plain text as it is, in a large dialog over the page, with Open
+ * a picture or plain text as it is, in a large dialog over the page, with Open
  * in new tab and Download. A kind the browser cannot show (Word, Excel, an
- * email) says so, with Download.
+ * email) says so, with Download. A PDF in Lighthouse's own viewer since Dec
+ * 2026 (pdf-viewer.jsx): the browser's looked out of place.
  *
  *   file          { id, name, type, about }: `type` the kept file type
  *                 ("PDF"), `about` a line under its name
@@ -35,13 +36,17 @@ export default function FileViewer({ file, open: shown, onOpenChange }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="h-[88svh] max-w-5xl overflow-y-hidden" onCloseAutoFocus={own ? undefined : returnFocus} data-file-viewer={file.id}>
+      <DialogContent className="h-[88svh] max-w-5xl overflow-y-hidden" onCloseAutoFocus={own ? undefined : returnFocus} data-file-viewer={file.id}
+        // Esc in the PDF's Find closes the Find, not the file.
+        onEscapeKeyDown={(e) => { if (e.target?.closest?.("[data-pdf-find]")) e.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle className="truncate" title={file.name}>{file.name}</DialogTitle>
           {file.about ? <DialogDescription className="truncate">{file.about}</DialogDescription> : null}
         </DialogHeader>
         <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border border-[var(--panel-border)] bg-muted/30">
-          {kind === "pdf" || kind === "text" ? (
+          {kind === "pdf" ? (
+            open ? <PdfViewer src={href} name={file.name} /> : null
+          ) : kind === "text" ? (
             <iframe src={href} title={file.name} onLoad={() => setLoaded(true)} className="size-full bg-white" data-file-frame />
           ) : kind === "image" ? (
             <div className="flex size-full items-center justify-center overflow-auto p-3">
@@ -60,7 +65,7 @@ export default function FileViewer({ file, open: shown, onOpenChange }) {
               <Button asChild><a href={download} data-file-download><Download /> Download</a></Button>
             </div>
           )}
-          {kind && !loaded ? (
+          {kind && kind !== "pdf" && !loaded ? (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
               <Loader2 className="size-6 animate-spin text-muted-foreground" />
             </div>
