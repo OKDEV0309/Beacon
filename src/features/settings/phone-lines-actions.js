@@ -34,6 +34,20 @@ function servesOf(formData, kind) {
   return /^[2-9]\d{2}$/.test(typed) ? { serves: typed } : { error: "An area code is 3 digits, not starting with 0 or 1." };
 }
 
+/**
+ * A managers' line's own greeting (Sean, Dec 2026: Signature Marketing's), as typed; blank, the shared one. `{}` when
+ * there is none to save (none typed, none before), as servesOf; an error when it is too long.
+ */
+function greetingOf(formData, kind) {
+  const typed = String(formData.get("greeting") ?? "").trim();
+  const had = String(formData.get("greeting_was") ?? "");
+  if (kind !== "attendant" || !typed) return had ? { greeting: null } : {};
+  return typed.length <= 600 ? { greeting: typed } : { error: "Keep the greeting under 600 characters." };
+}
+
+/** Whom a line rings: a line for chosen people's; a managers' line's own people (none: every extension, as before). */
+const ringOf = (formData, kind) => (kind === "main" || kind === "attendant" ? ids(formData, "ring") : []);
+
 /** A line added: its number, what it is for, a label ("Signature Marketing", "Eau Claire, WI"), and whom it rings. */
 export async function addPhoneLine(prevState, formData) {
   const { supabase, me } = await asAdmin();
@@ -44,14 +58,16 @@ export async function addPhoneLine(prevState, formData) {
   if (!KIND_LABEL[kind]) return fail("Choose what the line is for.", { kind: "Choose one" });
   const serves = servesOf(formData, kind);
   if (serves.error) return fail(serves.error, { serves: serves.error });
-  const { error } = await supabase.from("phone_lines").insert({ number, kind, label: label(formData), ring_user_ids: kind === "main" ? ids(formData, "ring") : [], ...serves, created_by: me.id });
+  const greeting = greetingOf(formData, kind);
+  if (greeting.error) return fail(greeting.error, { greeting: "Too long" });
+  const { error } = await supabase.from("phone_lines").insert({ number, kind, label: label(formData), ring_user_ids: ringOf(formData, kind), ...serves, ...greeting, created_by: me.id });
   if (error) return fail(error.code === "23505" ? `${lineNumberLabel(number)} is already one of the lines.` : error);
   await logActivity(supabase, "settings.phone_line", { detail: `added ${lineNumberLabel(number)} (${KIND_LABEL[kind]})`, userId: me.id });
   revalidatePath("/settings/[area]", "page");
   return ok({ number });
 }
 
-/** A line changed: what it is for, its label, whom it rings, the other area code a local one calls for. */
+/** A line changed: what it is for, its label, whom it rings, a managers' line's own greeting, the other area code a local one calls for. */
 export async function updatePhoneLine(prevState, formData) {
   const { supabase, me } = await asAdmin();
   if (!me) return fail("Only an administrator sets the phone lines.");
@@ -61,7 +77,9 @@ export async function updatePhoneLine(prevState, formData) {
   if (!KIND_LABEL[kind]) return fail("Choose what the line is for.");
   const serves = servesOf(formData, kind);
   if (serves.error) return fail(serves.error, { serves: serves.error });
-  const { data, error } = await supabase.from("phone_lines").update({ kind, label: label(formData), ring_user_ids: kind === "main" ? ids(formData, "ring") : [], ...serves })
+  const greeting = greetingOf(formData, kind);
+  if (greeting.error) return fail(greeting.error, { greeting: "Too long" });
+  const { data, error } = await supabase.from("phone_lines").update({ kind, label: label(formData), ring_user_ids: ringOf(formData, kind), ...serves, ...greeting })
     .eq("id", id).select("number").maybeSingle();
   if (error) return fail(error);
   if (!data) return fail("That line is no longer there.");

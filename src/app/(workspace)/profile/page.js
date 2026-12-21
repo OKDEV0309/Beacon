@@ -1,11 +1,12 @@
 import Link from "@/components/shared/intent-link";
-import { ChevronRight, KeyRound, ShieldCheck, SlidersHorizontal, UserRound, Voicemail } from "lucide-react";
+import { ChevronRight, KeyRound, ShieldCheck, Smartphone, SlidersHorizontal, UserRound, Voicemail } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import SectionHeader from "@/components/shared/section-header";
 import ToneBadge from "@/components/shared/tone-badge";
 import { Card } from "@/components/ui/card";
 import ProfileForm from "@/features/auth/components/profile-form";
 import VoicemailGreeting from "@/features/phone/components/voicemail-greeting";
+import RingMyCell from "@/features/phone/components/ring-my-cell";
 import ProfilePreferences from "@/features/profile/components/profile-preferences";
 import { getMyDashboardLayout } from "@/features/dashboard/queries";
 import ProfileAvatar from "@/features/profile/components/profile-avatar";
@@ -83,6 +84,14 @@ export default async function ProfilePage() {
               <SectionHeader label="My Voicemail Greeting" icon={Voicemail} />
               <VoicemailGreeting me={{ first_name: me.first_name, phone_ext: me.phone_ext, voicemail_greeting: me.voicemail_greeting,
                 voicemail_use_recording: me.voicemail_use_recording, voicemail_audio_path: me.voicemail_audio_path }} />
+            </Card>
+          ) : null}
+
+          {/* …and whether their calls ring their cell too (Sean, Dec 2026: on and off as they need). */}
+          {calls ? (
+            <Card data-my-cell>
+              <SectionHeader label="Ring My Cell" icon={Smartphone} />
+              <RingMyCell me={{ ring_cell: me.ring_cell ?? false, cell_number: me.cell_number ?? null, mobile: me.mobile ?? "" }} />
             </Card>
           ) : null}
         </div>

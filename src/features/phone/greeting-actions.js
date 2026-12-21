@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { CALLS_ROLES } from "@/lib/server/twilio";
 import { GREETINGS_BUCKET } from "@/lib/server/phone-lines";
+import { e164 } from "@/lib/phone-lines";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const TYPES = { "audio/wav": "wav", "audio/x-wav": "wav", "audio/wave": "wav", "audio/mpeg": "mp3", "audio/mp3": "mp3" };
@@ -61,4 +62,24 @@ export async function uploadMyGreeting(formData) {
   if (before?.voicemail_audio_path && before.voicemail_audio_path !== path) await admin.storage.from(GREETINGS_BUCKET).remove([before.voicemail_audio_path]);
   revalidatePath("/security");
   return ok({ path });
+}
+
+/**
+ * Ring my cell (Sean, Dec 2026: "Yes, if we can turn that on/off as needed"): calls to them ring their cell too, as
+ * well as Lighthouse in the browser, where they press 1 to take it. `on`: "true"/"false"; `cell`: their number.
+ */
+export async function saveMyCell(formData) {
+  const me = await caller();
+  if (!me) return fail("Only the staff who take calls can have them ring their cell.");
+  const admin = createAdminClient();
+  if (!admin) return fail("The server's key is not set.");
+  const typed = String(formData.get("cell") ?? "").trim();
+  const cell = typed ? e164(typed) : null;
+  if (typed && !cell) return fail("Enter a 10-digit US cell number.", { cell: "Enter a 10-digit number" });
+  const on = formData.get("on") === "true";
+  if (on && !cell) return fail("Enter your cell number first.", { cell: "Enter your cell number" });
+  const { error } = await admin.from("users").update({ ring_cell: on, cell_number: cell }).eq("id", me.id);
+  if (error) return fail(error);
+  revalidatePath("/profile");
+  return ok({ on, cell });
 }

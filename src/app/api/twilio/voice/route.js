@@ -6,8 +6,8 @@ import { callableNumber, identityOf, twiml, userIdOf, validTwilioSignature, xml 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { startCallTranscript } from "@/lib/server/call-transcripts";
 import { fullName } from "@/lib/format";
-import { DEFAULT_VOICEMAIL_GREETING, VOICE, boxParam, parseBox } from "@/lib/phone-lines";
-import { boxPeople, callerIdFor, greetingFor, lastCaller, lineOf, lineSettings, staffByExtension } from "@/lib/server/phone-lines";
+import { DEFAULT_VOICEMAIL_GREETING, VOICE, boxParam, directoryMatches, extensionDigits, parseBox } from "@/lib/phone-lines";
+import { boxPeople, callerIdFor, cellsOf, greetingFor, lastCaller, lineById, lineOf, linePeople, lineSettings, staffByExtension } from "@/lib/server/phone-lines";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +25,12 @@ const say = (text) => `<Say voice="${VOICE}">${xml(text)}</Say>`;
 const play = (url) => `<Play>${xml(url)}</Play>`;
 // A manager's extension rings them this long before their voicemail.
 const EXTENSION_RING_SECONDS = 30;
+// A call that rings someone's cell too rings at least this long: their answer, then "press 1", takes a while.
+const CELL_RING_SECONDS = 40;
+// How long a cell's "press 1 to take it" waits (a cell's own voicemail answering never presses it).
+const SCREEN_SECONDS = 8;
+// The longest a staff member's name in the directory is read out.
+const NAME_MAX = 60;
 const answer = (inner) => new NextResponse(twiml(inner), { headers: { "content-type": "text/xml; charset=utf-8" } });
 
 /**
@@ -42,6 +48,10 @@ const answer = (inner) => new NextResponse(twiml(inner), { headers: { "content-t
  *                      &auto=1, recorded by "Record every call": kept without telling them
  *   ?step=notice       said to the person called as they answer, before the call is put through:
  *                      "This call may be recorded" (Record every call, with its notice)
+ *   ?step=screen       a cell rung for a call in has answered (&user=, whose; &line=, the line): "press 1 to take
+ *                      it"; a cell's own voicemail never does, so the call goes on ringing the rest, then voicemail
+ *   ?step=ext          an extension, or the first three letters of a last name, dialed on a managers' line (&line=)
+ *   ?step=pick         which of several people with those letters (&line=, &d=, the letters)
  *
  * Only Twilio can ask: every request carries its signature, made with the account's Auth Token.
  */
@@ -67,8 +77,10 @@ export async function POST(request) {
   const step = here.searchParams.get("step");
   const self = (s) => `${here.pathname}?step=${s}`;
   // Where Twilio tells how each person's leg of a call went (it asks for the whole address): who, which way.
-  const statusOf = (dir, userId, leadId = null) =>
-    ` statusCallback="${xml(`${publicOrigin(request.headers)}${self("status")}&dir=${dir}&user=${userId}${leadId ? `&lead=${leadId}` : ""}`)}" statusCallbackEvent="initiated ringing answered completed" statusCallbackMethod="POST"`;
+  // A cell's leg (&cell=1) is answered only once its "press 1" is pressed (step screen): its own voicemail picking
+  // up isn't someone taking the call.
+  const statusOf = (dir, userId, leadId = null, cell = false) =>
+    ` statusCallback="${xml(`${publicOrigin(request.headers)}${self("status")}&dir=${dir}&user=${userId}${leadId ? `&lead=${leadId}` : ""}${cell ? "&cell=1" : ""}`)}" statusCallbackEvent="initiated ringing${cell ? "" : " answered"} completed" statusCallbackMethod="POST"`;
 
   // A voicemail's words, once Twilio has transcribed them (it can for one up to two minutes long).
   if (step === "notice") return answer(say(RECORDING_NOTICE));
@@ -85,8 +97,27 @@ export async function POST(request) {
     return new NextResponse(null, { status: 204 });
   }
   if (step === "status") {
-    await logLeg(admin, params, here.searchParams);
+    // A cell that ended without "press 1": not answered (its voicemail, at most), however long it was on.
+    const unanswered = here.searchParams.get("cell") === "1" && params.CallStatus === "completed" && !(await answeredLeg(admin, params.CallSid));
+    await logLeg(admin, unanswered ? { ...params, CallStatus: "no-answer", CallDuration: "0" } : params, here.searchParams);
     return new NextResponse(null, { status: 204 });
+  }
+  if (step === "screen") {
+    // A cell answered: 1 puts the call through (an empty answer bridges it); anything else, or nothing, hangs up its
+    // leg, and the call rings on for the rest.
+    const user = here.searchParams.get("user") ?? "";
+    if (here.searchParams.get("got") === "1") {
+      if (String(params.Digits ?? "") !== "1") return answer("<Hangup/>");
+      await logLeg(admin, { ...params, CallStatus: "in-progress", CallDuration: "0" }, new URLSearchParams({ dir: "in", user }));
+      return answer("");
+    }
+    // The line by its id (a name in the address wouldn't sign the same: Next rewrites its %20 as +).
+    const lineId = Number(here.searchParams.get("line"));
+    const on = Number.isInteger(lineId) && lineId > 0 ? await lineById(admin, lineId) : null;
+    const label = String(on?.label ?? "").trim().slice(0, NAME_MAX);
+    const action = `${here.pathname}?step=screen&got=1&user=${encodeURIComponent(user)}`;
+    const ask = say(`${label ? `Incoming call for ${label}.` : "Incoming Lighthouse call."} Press 1 to take it.`);
+    return answer(`<Gather input="dtmf" numDigits="1" timeout="${SCREEN_SECONDS}" action="${xml(action)}" method="POST">${ask}${ask}</Gather><Hangup/>`);
   }
   // Whose voicemail the call is for (Sean, Nov 2026): a manager's, a line's, the general one; none, the admins'.
   const box = parseBox(here.searchParams.get("box"));
@@ -102,35 +133,77 @@ export async function POST(request) {
     return answer("<Hangup/>");
   }
 
-  /** Ring these people where they have the phone open; nobody there (or nobody to ring), the box's voicemail. */
-  const ringThem = async (ids, b, seconds = RING_SECONDS) => {
+  /**
+   * Ring these people where they have the phone open, and on their cells where they have Ring my cell on (Sean,
+   * Dec 2026); nobody to ring, the box's voicemail. `via`: the line's id, as a cell's "press 1" names it; `before`: said
+   * first ("Connecting you to…").
+   */
+  const ringThem = async (ids, b, seconds = RING_SECONDS, { via = null, before = "" } = {}) => {
     const ring = admin && ids.length ? (await presentStaff(admin)).filter((id) => ids.includes(id)) : [];
-    await logLeg(admin, { ...params, CallStatus: ring.length ? "initiated" : "no-answer", CallDuration: "0" }, new URLSearchParams("dir=in"), { whole: true });
-    if (!ring.length) return toVoicemail(b);
+    const cells = admin && ids.length ? (await cellsOf(admin, ids)).slice(0, Math.max(0, MAX_RINGS - ring.length)) : [];
+    const anyone = ring.length + cells.length > 0;
+    await logLeg(admin, { ...params, CallStatus: anyone ? "initiated" : "no-answer", CallDuration: "0" }, new URLSearchParams("dir=in"), { whole: true });
+    if (!anyone) return toVoicemail(b);
     const clients = ring.map((id) => `<Client${statusOf("in", id)}>${xml(identityOf(id))}</Client>`).join("");
+    const screen = (id) => `${publicOrigin(request.headers)}${self("screen")}&user=${id}${via ? `&line=${via}` : ""}`;
+    const numbers = cells.map((c) => `<Number url="${xml(screen(c.id))}" method="POST"${statusOf("in", c.id, null, true)}>${xml(c.number)}</Number>`).join("");
     const { notice } = await phoneSettings(admin);
-    return answer(`${notice ? say(RECORDING_NOTICE) : ""}<Dial timeout="${seconds}" answerOnBridge="true" action="${xml(boxed("after", b))}" method="POST">${clients}</Dial>`);
+    const timeout = cells.length ? Math.max(seconds, CELL_RING_SECONDS) : seconds;
+    return answer(`${notice ? say(RECORDING_NOTICE) : ""}${before}<Dial timeout="${timeout}" answerOnBridge="true" action="${xml(boxed("after", b))}" method="POST">${clients}${numbers}</Dial>`);
   };
-  /** The managers' line: its greeting, waiting for an extension (# or a pause ends it). `again`: said after a wrong one. */
-  const attendant = async (again = "") => {
-    const { attendantGreeting } = await lineSettings(admin);
-    // Call Activity has the call from its start; an extension's ring, or the general voicemail, says how it went.
+  /**
+   * A managers' line: its own greeting (Sean, Dec 2026: Signature Marketing's), else the shared one, waiting for an
+   * extension or a name's first three letters (# or a pause ends it). `again`: said after a wrong one.
+   */
+  const attendant = async (on, again = "") => {
+    const greeting = String(on?.greeting ?? "").trim() || (await lineSettings(admin)).attendantGreeting;
+    // Call Activity has the call from its start; an extension's ring, or the voicemail, says how it went.
     if (!again) await logLeg(admin, { ...params, CallStatus: "initiated", CallDuration: "0" }, new URLSearchParams("dir=in"), { whole: true });
-    const next = `${self("ext")}${again ? "&try=2" : ""}`;
-    return answer(`<Gather input="dtmf" timeout="5" finishOnKey="#" actionOnEmptyResult="true" action="${xml(next)}" method="POST">${again ? say(again) : ""}${say(attendantGreeting)}</Gather>`);
+    const next = `${self("ext")}${on?.id ? `&line=${on.id}` : ""}${again ? "&try=2" : ""}`;
+    return answer(`<Gather input="dtmf" timeout="5" finishOnKey="#" actionOnEmptyResult="true" action="${xml(next)}" method="POST">${again ? say(again) : ""}${say(greeting)}</Gather>`);
   };
-  if (step === "ext") {
-    // An extension dialed: that manager rings, then their voicemail. None: the general voicemail. A wrong one: once more.
+  /** Nobody rung: a box's voicemail, the call counted missed. */
+  const missed = async (b) => {
+    await logLeg(admin, { ...params, CallStatus: "no-answer", CallDuration: "0" }, new URLSearchParams("dir=in"), { whole: true });
+    return toVoicemail(b);
+  };
+  const named = (p) => `${p.first_name ?? ""} ${p.last_name ?? ""}`.trim().slice(0, NAME_MAX) || "them";
+  if (step === "ext" || step === "pick") {
     const digits = String(params.Digits ?? "").replace(/\D/g, "");
-    const general = async () => {
-      await logLeg(admin, { ...params, CallStatus: "no-answer", CallDuration: "0" }, new URLSearchParams("dir=in"), { whole: true });
-      return toVoicemail({ kind: "general", id: null });
-    };
-    if (!digits) return general();
+    const lineId = Number(here.searchParams.get("line"));
+    const on = Number.isInteger(lineId) && lineId > 0 ? await lineById(admin, lineId) : null;
+    const people = on?.kind === "attendant" ? await linePeople(admin, on) : [];
+    if (people.length) {
+      // A line with its own people (Signature Marketing: Sean and Mike): only their extensions, and a directory of
+      // them by the first three letters of their last name. Nothing dialed, or still nothing right: their voicemail.
+      const box = { kind: "line", id: on.id };
+      const ringOne = (p, before = "") => ringThem([p.id], { kind: "user", id: p.id }, EXTENSION_RING_SECONDS, { via: on.id, before });
+      if (step === "pick") {
+        const matches = directoryMatches(people, here.searchParams.get("d"));
+        const p = matches[Number(digits) - 1];
+        return p && digits.length === 1 ? ringOne(p, say(`Connecting you to ${named(p)}.`)) : missed(box);
+      }
+      if (!digits) return missed(box);
+      const ext = extensionDigits(digits);
+      const byExt = ext ? people.filter((p) => extensionDigits(p.phone_ext) === ext) : [];
+      if (byExt.length === 1) return ringOne(byExt[0]);
+      const matches = directoryMatches(people, digits);
+      if (matches.length === 1) return ringOne(matches[0], say(`Connecting you to ${named(matches[0])}.`));
+      if (matches.length > 1) {
+        const choices = matches.slice(0, 9).map((p, i) => `For ${named(p)}, press ${i + 1}.`).join(" ");
+        const action = `${self("pick")}&line=${on.id}&d=${digits}`;
+        return answer(`<Gather input="dtmf" numDigits="1" timeout="6" actionOnEmptyResult="true" action="${xml(action)}" method="POST">${say(choices)}</Gather>`);
+      }
+      if (here.searchParams.get("try") !== "2") return attendant(on, "Sorry, no one has that extension or name.");
+      return missed(box);
+    }
+    // Any other managers' line: an extension dialed, that manager rings, then their voicemail. None: the general
+    // voicemail. A wrong one: once more.
+    if (!digits || step === "pick") return missed({ kind: "general", id: null });
     const who = await staffByExtension(admin, digits);
-    if (who) return ringThem([who], { kind: "user", id: who }, EXTENSION_RING_SECONDS);
-    if (here.searchParams.get("try") !== "2") return attendant("Sorry, that extension is not in service.");
-    return general();
+    if (who) return ringThem([who], { kind: "user", id: who }, EXTENSION_RING_SECONDS, { via: on?.id });
+    if (here.searchParams.get("try") !== "2") return attendant(on, "Sorry, that extension is not in service.");
+    return missed({ kind: "general", id: null });
   }
 
   // A call from a browser: someone with the phone, still allowed it, to a number Lighthouse may call.
@@ -158,11 +231,11 @@ export async function POST(request) {
   // A call to one of the lines (Sean, Nov 2026): the managers' line answers with its greeting; a line for chosen
   // people rings them; a local caller ID called back rings the manager who last called that number (else the greeting).
   const line = await lineOf(admin, params.To);
-  if (line?.kind === "attendant") return attendant();
-  if (line?.kind === "main") return ringThem(line.ring_user_ids ?? [], { kind: "line", id: line.id });
+  if (line?.kind === "attendant") return attendant(line);
+  if (line?.kind === "main") return ringThem(line.ring_user_ids ?? [], { kind: "line", id: line.id }, RING_SECONDS, { via: line.id });
   if (line?.kind === "local") {
     const last = await lastCaller(admin, params.From);
-    return last ? ringThem([last], { kind: "user", id: last }) : attendant();
+    return last ? ringThem([last], { kind: "user", id: last }, RING_SECONDS, { via: line.id }) : attendant(null);
   }
 
   // A number not listed (the one Twilio number before the lines): everyone with the phone open rings, else voicemail.
@@ -194,6 +267,13 @@ async function logLeg(admin, params, query, { whole = false } = {}) {
     p_lead: /^[1-9]\d{0,17}$/.test(query.get("lead") ?? "") ? Number(query.get("lead")) : null,
   });
   if (error) console.error("[twilio/voice] call activity", error.message);
+}
+
+/** Whether a leg was answered (a cell's: its "press 1" was pressed, step screen). */
+async function answeredLeg(admin, sid) {
+  if (!admin || !/^CA[0-9a-f]{32}$/i.test(sid ?? "")) return false;
+  const { data } = await admin.from("phone_calls").select("answered_at").eq("call_sid", sid).maybeSingle();
+  return Boolean(data?.answered_at);
 }
 
 /**

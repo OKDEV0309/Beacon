@@ -6,6 +6,10 @@
  *                        or the usual greeting with their name; a wrong one gets one more try; none dialed, the
  *                        general voicemail, whose notice goes to the people chosen for it, not the administrators
  *   A chosen people line rings them (Signature Marketing: Sean and Mike), then their voicemail
+ *   A managers' line of its own (Sean, Dec 2026: Signature Marketing's toll-free): its own greeting; only its
+ *                        people's extensions, or the first three letters of their last name; nothing dialed, or
+ *                        nothing right twice, their voicemail
+ *   Ring my cell         on: calls to them ring their cell too, "press 1 to take it"; off: Lighthouse only
  *   A local caller ID    called back: rings the manager who last called that number
  *   Calls out            go out from the local line in the project's area code, or the one picked in the phone
  *   A voicemail          plays for the people it was left for
@@ -27,7 +31,9 @@ import { twilioSignature } from "../../src/lib/twilio-voice.js";
 const ACCOUNT = process.env.TEST_TWILIO_ACCOUNT_SID ?? "AC11111111111111111111111111111111";
 const TOKEN = process.env.TEST_TWILIO_AUTH_TOKEN ?? "phone-lines-test-token";
 const DARCY = 1, SEAN = 2, MIKE = 3, RACHEL = 4;
-const ATTENDANT = "+18885550101", MAIN = "+18885550102", LOCAL = "+17155550103";
+const ATTENDANT = "+18885550101", MAIN = "+18885550102", LOCAL = "+17155550103", SIGNATURE = "+18885550104";
+const MIKE_CELL = "+14145550123";
+const SIG_GREETING = "You have reached Signature Marketing, if you know the party you want to reach, please enter their extension now.";
 const TAG = `PL-TEST ${Date.now()}`;
 const CALL = () => `CA${[...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 // The voicemails it leaves, to take their notices off after.
@@ -47,7 +53,7 @@ async function twilio(query, params) {
 }
 
 const before = sql(`select coalesce(value::text, '') from public.app_settings where key = 'phone'`);
-const exts = sql(`select coalesce(json_agg(json_build_object('id', id, 'ext', phone_ext, 'g', voicemail_greeting, 'p', voicemail_audio_path, 'r', voicemail_use_recording)), '[]') from public.users where id in (${SEAN}, ${MIKE}, ${RACHEL})`);
+const exts = sql(`select coalesce(json_agg(json_build_object('id', id, 'ext', phone_ext, 'g', voicemail_greeting, 'p', voicemail_audio_path, 'r', voicemail_use_recording, 'rc', ring_cell, 'cn', cell_number)), '[]') from public.users where id in (${SEAN}, ${MIKE}, ${RACHEL})`);
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Co`)}) returning id`));
 const project = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, phone) values (${lit(`${TAG} Appts`)}, ${company},
   (select id from public.project_types where code = 'APPT'), 1, '(715) 834-2200') returning id`));
@@ -60,8 +66,10 @@ const greetingPath = `${RACHEL}/${Date.now()}.wav`;
 
 try {
   // The lines; Sean x7101 and Mike x7102, Rachel x7103 with her own recording; the general voicemail to Mike.
-  sql(`delete from public.phone_lines where number in ('${ATTENDANT}', '${MAIN}', '${LOCAL}')`);
-  sql(`insert into public.phone_lines (number, kind, label) values ('${ATTENDANT}', 'attendant', 'Managers')`);
+  sql(`delete from public.phone_lines where number in ('${ATTENDANT}', '${MAIN}', '${LOCAL}', '${SIGNATURE}')`);
+  const attendantId = Number(sql(`insert into public.phone_lines (number, kind, label) values ('${ATTENDANT}', 'attendant', 'Managers') returning id`));
+  const sigId = Number(sql(`insert into public.phone_lines (number, kind, label, greeting, ring_user_ids) values ('${SIGNATURE}', 'attendant', 'Signature Marketing', ${lit(SIG_GREETING)}, array[${SEAN}, ${MIKE}]::bigint[]) returning id`));
+  sql(`update public.users set ring_cell = false, cell_number = null where id in (${SEAN}, ${MIKE}, ${RACHEL})`);
   const mainId = Number(sql(`insert into public.phone_lines (number, kind, label, ring_user_ids) values ('${MAIN}', 'main', 'Signature Marketing', array[${SEAN}, ${MIKE}]::bigint[]) returning id`));
   sql(`insert into public.phone_lines (number, kind, label) values ('${LOCAL}', 'local', 'Eau Claire, WI')`);
   sql(`update public.users set phone_ext = null where phone_ext in ('7101', '7102', '7103')`);
@@ -81,7 +89,7 @@ try {
   section("The managers' line");
   const first = await twilio("", { CallSid: CALL(), From: "+14145550001", To: ATTENDANT });
   if (first.status === 503) throw new Error("Start the app with the stand-in Twilio keys (see the top of this file).");
-  check("answers with the insurance office greeting, waiting for an extension", /<Gather[^>]*action="\/api\/twilio\/voice\?step=ext"/.test(first.text) && /Thank you for calling the insurance office/.test(first.text), first.text);
+  check("answers with the insurance office greeting, waiting for an extension", first.text.includes(`action="/api/twilio/voice?step=ext&amp;line=${attendantId}"`) && /Thank you for calling the insurance office/.test(first.text), first.text);
   check("…in the AI voice", /voice="Polly\.Joanna-Neural"/.test(first.text));
   const sean = await twilio("?step=ext", { CallSid: CALL(), From: "+14145550001", To: ATTENDANT, Digits: "7101" });
   check("an extension rings that manager where they have the phone open", sean.text.includes(`<Client`) && sean.text.includes(">lh_2</Client>") && /timeout="30"/.test(sean.text)
@@ -122,6 +130,51 @@ try {
   await twilio(`?step=left&box=line-${mainId}`, { CallSid: CALL(), From: "+14145550002", To: MAIN, RecordingSid: lineVm, RecordingDuration: "5" });
   check("…to Sean and Mike", sql(`select string_agg(user_id::text, ',' order by user_id) from public.notifications where body like ${lit(`%${lineVm}%`)}`) === `${SEAN},${MIKE}`);
   sql(`insert into public.phone_presence (user_id, seen_at) values (${SEAN}, now()) on conflict (user_id) do update set seen_at = now()`);
+
+  section("A managers' line of its own (Signature Marketing)");
+  const sig = await twilio("", { CallSid: CALL(), From: "+14145550003", To: SIGNATURE });
+  check("answers with its own greeting, not the insurance office's", sig.text.includes(SIG_GREETING.replace(/'/g, "&apos;")) && !sig.text.includes("insurance office")
+    && sig.text.includes(`step=ext&amp;line=${sigId}`), sig.text);
+  const ext = (digits, extra = "") => twilio(`?step=ext&line=${sigId}${extra}`, { CallSid: CALL(), From: "+14145550003", To: SIGNATURE, Digits: digits });
+  const seanExt = await ext("7101");
+  check("its people's extensions ring them", seanExt.text.includes(">lh_2</Client>") && seanExt.text.includes("box=user-2"), seanExt.text);
+  const rachelExt = await ext("7103");
+  check("…another manager's extension isn't on it: said so, one more try", rachelExt.text.includes("no one has that extension or name") && !rachelExt.text.includes("<Dial")
+    && rachelExt.text.includes(`step=ext&amp;line=${sigId}&amp;try=2`) && rachelExt.text.includes("Signature Marketing"), rachelExt.text);
+  const byName = await ext("348");
+  check("the first three letters of a last name: that person (Fitzgerald)", byName.text.includes("Connecting you to Sean Fitzgerald.") && byName.text.includes(">lh_2</Client>"), byName.text);
+  const mikeByName = await ext("773");
+  check("…Preston, not there: straight to his voicemail", /<Record[^>]*box=user-3/.test(mikeByName.text), mikeByName.text);
+  const nobody = await ext("");
+  check("nothing dialed: the line's voicemail (Sean's and Mike's)", new RegExp(`<Record[^>]*box=line-${sigId}`).test(nobody.text), nobody.text);
+  const twice = await ext("999", "&try=2");
+  check("…nothing right twice: the line's voicemail too", new RegExp(`<Record[^>]*box=line-${sigId}`).test(twice.text), twice.text);
+
+  section("Ring my cell");
+  sql(`update public.users set ring_cell = true, cell_number = '${MIKE_CELL}' where id = ${MIKE}`);
+  const cell = await ext("7102");
+  check("on: their cell rings too, even with Lighthouse closed", cell.text.includes(`>${MIKE_CELL}</Number>`) && !cell.text.includes("<Record"), cell.text);
+  check("…asking them to press 1, naming the line", cell.text.includes(`step=screen&amp;user=3&amp;line=${sigId}"`), cell.text);
+  check("…ringing long enough to answer and press it", /<Dial timeout="40"/.test(cell.text), cell.text);
+  const mainCell = await twilio("", { CallSid: CALL(), From: "+14145550002", To: MAIN });
+  check("…a line that rings them: the browser that's open and the cell", mainCell.text.includes(">lh_2</Client>") && mainCell.text.includes(`>${MIKE_CELL}</Number>`), mainCell.text);
+  const screenUrl = `?step=screen&user=${MIKE}&line=${sigId}`;
+  const leg = CALL();
+  const screen = await twilio(screenUrl, { CallSid: leg, From: "+14145550003", To: MIKE_CELL });
+  check("answered: \"Incoming call for Signature Marketing. Press 1\"", screen.text.includes("Incoming call for Signature Marketing. Press 1 to take it.") && /<Gather[^>]*numDigits="1"/.test(screen.text)
+    && screen.text.endsWith("</Gather><Hangup/></Response>"), screen.text);
+  const took = await twilio(`?step=screen&got=1&user=${MIKE}`, { CallSid: leg, From: "+14145550003", To: MIKE_CELL, Digits: "1" });
+  check("…1: put through", took.text.endsWith("<Response></Response>"), took.text);
+  await twilio(`?step=status&dir=in&user=${MIKE}&cell=1`, { CallSid: leg, From: "+14145550003", To: MIKE_CELL, CallStatus: "completed", CallDuration: "64" });
+  check("…and Call Activity has him answering it", sql(`select user_id || ' ' || status || ' ' || (answered_at is not null) || ' ' || talk_seconds from public.phone_calls where call_sid = '${leg}'`) === `${MIKE} completed true 64`);
+  const declined = await twilio(`?step=screen&got=1&user=${MIKE}`, { CallSid: CALL(), From: "+14145550003", To: MIKE_CELL, Digits: "2" });
+  check("…anything else: that cell hangs up, the rest ring on", declined.text.endsWith("<Hangup/></Response>"), declined.text);
+  const vm = CALL();
+  await twilio(`?step=status&dir=in&user=${MIKE}&cell=1`, { CallSid: vm, From: "+14145550003", To: MIKE_CELL, CallStatus: "completed", CallDuration: "20" });
+  check("a cell's own voicemail picking up isn't him answering", sql(`select status || ' ' || (answered_at is null) || ' ' || talk_seconds from public.phone_calls where call_sid = '${vm}'`) === "no-answer true 0");
+  sql(`update public.users set ring_cell = false where id = ${MIKE}`);
+  const off = await ext("7102");
+  check("off: Lighthouse only (not there: his voicemail)", !off.text.includes("<Number") && /<Record[^>]*box=user-3/.test(off.text), off.text);
 
   section("Local caller IDs");
   const out = await twilio("", { CallSid: CALL(), From: `client:lh_${SEAN}`, To: "+17155557777", Lead: String(lead) });
@@ -188,6 +241,27 @@ try {
     };
     check("the person it was left for gets past the check", (await status("mike@beacon.test")) !== 403);
     check("…another manager doesn't", (await status("rachel@beacon.test")) === 403);
+
+    // Settings → Phone Lines: a managers' line's own greeting and people.
+    await admin.go("/settings/phone", 6000);
+    const row = await until(() => admin.ev(`(() => { const r = document.querySelector('[data-phone-line="${SIGNATURE}"]'); const g = r?.querySelector('[data-line-greeting]');
+      return g ? g.value + " | " + [...r.querySelectorAll('input[name=ring]:checked')].map((i) => i.value).sort().join(",") : null; })()`));
+    check("Settings shows a managers' line's own greeting and its people", row === `${SIG_GREETING} | ${SEAN},${MIKE}`, row);
+    check("…the shared managers' line: blank, nobody ticked", await admin.ev(`(() => { const r = document.querySelector('[data-phone-line="${ATTENDANT}"]');
+      return r.querySelector('[data-line-greeting]').value === "" && !r.querySelector('input[name=ring]:checked'); })()`));
+
+    // My Profile: Ring my cell, switched on and off by the person themself.
+    const mike = await (await browser.newContext({ as: "mike@beacon.test" })).newPage();
+    await mike.go("/profile", 6000);
+    await until(() => mike.ev(`!!document.querySelector('[data-ring-cell-switch]')`));
+    await mike.ev(`(() => { const i = document.querySelector('[data-ring-cell-number]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '(414) 555-0124'); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await mike.click("[data-ring-cell-switch]");
+    const saved = await until(() => { const v = sql(`select ring_cell || ' ' || coalesce(cell_number, '') from public.users where id = ${MIKE}`); return v.startsWith("true") ? v : null; });
+    check("My Profile: Ring my cell on, with their number", saved === "true +14145550124", saved);
+    check("…the switch says on", await until(() => mike.ev(`document.querySelector('[data-ring-my-cell]')?.dataset.ringMyCell === "on"`)));
+    await mike.click("[data-ring-cell-switch]");
+    const offAgain = await until(() => { const v = sql(`select ring_cell::text from public.users where id = ${MIKE}`); return v === "false" ? v : null; });
+    check("…and off again", offAgain === "false", offAgain);
   } finally {
     browser.close();
   }
@@ -197,11 +271,12 @@ try {
       sql(`delete from public.phone_voicemail_access where recording_sid = '${r}'`);
       sql(`delete from public.notifications where body like ${lit(`%${r}%`)}`);
     }
-    sql(`delete from public.phone_calls where number in ('+17155557777', '+14145550001', '+14145550002', '+19205550000', '+14145559999', '+17155557778') or call_sid in (select call_sid from public.phone_calls where number like 'client:%' and started_at > now() - interval '15 minutes')`);
-    sql(`delete from public.phone_lines where number in ('${ATTENDANT}', '${MAIN}', '${LOCAL}')`);
+    sql(`delete from public.phone_calls where number in ('+17155557777', '+14145550001', '+14145550002', '+14145550003', '+19205550000', '+14145559999', '+17155557778') or call_sid in (select call_sid from public.phone_calls where number like 'client:%' and started_at > now() - interval '15 minutes')`);
+    sql(`delete from public.phone_lines where number in ('${ATTENDANT}', '${MAIN}', '${LOCAL}', '${SIGNATURE}')`);
     for (const u of JSON.parse(exts)) {
       sql(`update public.users set phone_ext = ${u.ext ? lit(u.ext) : "null"}, voicemail_greeting = ${u.g ? lit(u.g) : "null"},
-        voicemail_audio_path = ${u.p ? lit(u.p) : "null"}, voicemail_use_recording = ${u.r ? "true" : "false"} where id = ${u.id}`);
+        voicemail_audio_path = ${u.p ? lit(u.p) : "null"}, voicemail_use_recording = ${u.r ? "true" : "false"},
+        ring_cell = ${u.rc ? "true" : "false"}, cell_number = ${u.cn ? lit(u.cn) : "null"} where id = ${u.id}`);
     }
     if (before) sql(`update public.app_settings set value = ${lit(before)}::jsonb where key = 'phone'`);
     else sql(`delete from public.app_settings where key = 'phone'`);

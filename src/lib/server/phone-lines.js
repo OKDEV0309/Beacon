@@ -25,8 +25,41 @@ export async function phoneLines(db) {
 export async function lineOf(db, to) {
   const number = e164(to);
   if (!db || !number) return null;
-  const { data } = await db.from("phone_lines").select("id, number, kind, label, ring_user_ids").eq("number", number).maybeSingle();
+  const { data } = await db.from("phone_lines").select("*").eq("number", number).maybeSingle();
   return data ?? null;
+}
+
+/** A line by its id (an extension dialed on it comes back with it), or null. */
+export async function lineById(db, id) {
+  if (!db || !Number.isInteger(id) || id < 1) return null;
+  const { data } = await db.from("phone_lines").select("*").eq("id", id).maybeSingle();
+  return data ?? null;
+}
+
+/**
+ * A managers' line's own people (Signature Marketing: Sean and Mike; Dec 2026), as its extensions and directory
+ * reach them: active staff who take calls, with their extension and last name. None: it isn't one with its own.
+ */
+export async function linePeople(db, line) {
+  const ids = (line?.ring_user_ids ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (!db || !ids.length) return [];
+  const { data } = await db.from("users").select("id, first_name, last_name, phone_ext").in("id", ids)
+    .eq("status", "active").is("deleted_at", null).in("role", CALLS_ROLES);
+  return data ?? [];
+}
+
+/**
+ * The cells to ring as well (Sean, Dec 2026: "Yes, if we can turn that on/off as needed"): of `ids`, those with
+ * Ring my cell on and a cell number, active staff who take calls. `[{ id, number }]`.
+ */
+export async function cellsOf(db, ids) {
+  const wanted = [...new Set((ids ?? []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
+  if (!db || !wanted.length) return [];
+  const { data, error } = await db.from("users").select("id, cell_number").in("id", wanted).eq("ring_cell", true)
+    .not("cell_number", "is", null).eq("status", "active").is("deleted_at", null).in("role", CALLS_ROLES);
+  // A database without the column yet (20270603100000): no cells, the calls ring as before.
+  if (error) return [];
+  return (data ?? []).map((u) => ({ id: u.id, number: e164(u.cell_number) })).filter((c) => c.number);
 }
 
 /** The managers' line's greeting and the general voicemail's people (app_settings 'phone'). */

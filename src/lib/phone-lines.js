@@ -4,7 +4,7 @@
 
 /** What a line is for: [kind, label, what it does]. */
 export const LINE_KINDS = [
-  ["attendant", "Managers' line", "The \"insurance office\" greeting: an extension rings that manager; none dialed, the general voicemail"],
+  ["attendant", "Managers' line", "The \"insurance office\" greeting: an extension rings that manager; none dialed, the general voicemail. Or a greeting and people of its own (Signature Marketing): only their extensions, a directory by last name, and their voicemail"],
   ["main", "Rings chosen people", "Rings the people chosen (Signature Marketing: Sean and Mike), then their voicemail"],
   ["local", "Local caller ID", "Calls go out from it in its area code; a call back to it rings the manager who last called that number"],
 ];
@@ -21,6 +21,24 @@ export const defaultPersonalGreeting = (firstName) =>
   `You've reached ${String(firstName ?? "").trim() || "my line"}. I can't take your call right now. Please leave your name, number and a short message after the tone, and I'll call you back.`;
 /** The AI voice everything is said in (Amazon Polly's neural Joanna, through Twilio). */
 export const VOICE = "Polly.Joanna-Neural";
+
+/** The keys of a phone's keypad, a to z. */
+const KEYPAD = "22233344455566677778889999";
+
+/**
+ * A last name as the directory takes it (Sean, Dec 2026: "For a dial by name directory, please enter the 1st 3
+ * letters of the person's last name"): its first three letters on a phone's keypad. "Fipps" 347, "Pope" 767,
+ * "O'Neil" 663. Empty for a name with no letters.
+ */
+export function nameDigits(lastName) {
+  return String(lastName ?? "").toLowerCase().replace(/[^a-z]/g, "").slice(0, 3).split("").map((c) => KEYPAD[c.charCodeAt(0) - 97]).join("");
+}
+
+/** The people (`{ id, last_name }`) whose last name's first three letters are `digits` on the keypad. */
+export function directoryMatches(people, digits) {
+  const d = String(digits ?? "").replace(/\D/g, "");
+  return d ? (people ?? []).filter((p) => nameDigits(p.last_name) === d) : [];
+}
 
 /** A US number as Twilio writes it ("+16025550100"), or null: "(602) 555-0100", "602.555.0100", "1-602-555-0100". */
 export function e164(value) {

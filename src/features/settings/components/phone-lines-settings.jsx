@@ -31,6 +31,33 @@ function People({ staff, field, chosen = [], label }) {
   );
 }
 
+/**
+ * A managers' line's own greeting and people (Sean, Dec 2026: Signature Marketing says its own, and reaches only Sean
+ * and Mike, by extension or by name). Blank, and nobody ticked: the shared greeting and every extension, as before.
+ */
+function AttendantFields({ staff, line = null }) {
+  return (
+    <div className="space-y-2" data-line-attendant>
+      <label className="block">
+        <span className="mb-1 block">Its own greeting, in the AI voice (blank: the managers&apos; line greeting below)</span>
+        <input type="hidden" name="greeting_was" value={line?.greeting ?? ""} />
+        <textarea name="greeting" rows={3} maxLength={600} defaultValue={line?.greeting ?? ""} data-line-greeting
+          placeholder="Say who they reached, then: enter an extension, or the first 3 letters of a last name"
+          className="w-full rounded-md border border-[var(--panel-border)] bg-transparent px-3 py-2 text-sm text-foreground" />
+      </label>
+      <People staff={staff} field="ring" chosen={line?.ring_user_ids ?? []}
+        label="Only these people, by extension or by the first 3 letters of their last name; nothing dialed, their voicemail (none ticked: every extension)" />
+    </div>
+  );
+}
+
+/** What a line of this kind asks for beside its label: whom it rings, a managers' line's own greeting, or what it does. */
+function KindFields({ kind, staff, line = null }) {
+  if (kind === "main") return <People staff={staff} field="ring" chosen={line?.ring_user_ids ?? []} label="Rings (then their voicemail)" />;
+  if (kind === "attendant") return <AttendantFields staff={staff} line={line} />;
+  return LINE_KINDS.find(([k]) => k === kind)?.[2] ?? null;
+}
+
 /** One line: what it is for, its label, whom it rings; saved on its own, or taken off. */
 function LineRow({ line, staff }) {
   const [state, action, pending] = useActionState(updatePhoneLine, EMPTY);
@@ -54,7 +81,7 @@ function LineRow({ line, staff }) {
           placeholder="Also calls for area code" title="An overlay's line (470) calling for its neighbour (770): Auto picks it for projects there" data-line-serves /> : null}
       </div>
       <div className="min-w-0 text-xs text-muted-foreground">
-        {kind === "main" ? <People staff={staff} field="ring" chosen={line.ring_user_ids ?? []} label="Rings (then their voicemail)" /> : LINE_KINDS.find(([k]) => k === kind)?.[2]}
+        <KindFields kind={kind} staff={staff} line={line} />
       </div>
       <div className="flex items-start gap-2">
         <Button type="submit" size="sm" disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
@@ -180,7 +207,7 @@ export default function PhoneLinesSettings({ lines = [], staff = [], value = {} 
       </p>
 
       <div className="mt-3 border-t border-[var(--panel-border)]">
-        {lines.length ? lines.map((l) => <LineRow key={`${l.id}|${l.kind}|${l.label}|${l.serves}|${(l.ring_user_ids ?? []).join(",")}`} line={l} staff={staff} />)
+        {lines.length ? lines.map((l) => <LineRow key={`${l.id}|${l.kind}|${l.label}|${l.serves}|${l.greeting ?? ""}|${(l.ring_user_ids ?? []).join(",")}`} line={l} staff={staff} />)
           : <p className="px-5 py-4 text-sm text-muted-foreground" data-no-phone-lines>No lines yet: calls go out from, and come in to, the one Twilio number.</p>}
       </div>
 
@@ -197,7 +224,7 @@ export default function PhoneLinesSettings({ lines = [], staff = [], value = {} 
             placeholder="Also calls for area code" title="An overlay's line (470) calling for its neighbour (770): Auto picks it for projects there" /> : null}
         </div>
         <div className="min-w-0 text-xs text-muted-foreground">
-          {addKind === "main" ? <People staff={staff} field="ring" label="Rings (then their voicemail)" /> : LINE_KINDS.find(([k]) => k === addKind)?.[2]}
+          <KindFields kind={addKind} staff={staff} />
         </div>
         <div><Button type="submit" size="sm" disabled={adding}>{adding ? "Adding…" : "Add line"}</Button></div>
       </form>

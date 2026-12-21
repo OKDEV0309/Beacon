@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Unit tests for the phone lines (Sean, Nov 2026): numbers, extensions, voicemail boxes, the caller ID picked, greeting WAVs. */
 import assert from "node:assert/strict";
-import { boxParam, defaultPersonalGreeting, e164, extensionDigits, lineNumberLabel, parseBox, pickCallerId, searchLines } from "../../src/lib/phone-lines.js";
+import { boxParam, defaultPersonalGreeting, directoryMatches, e164, extensionDigits, lineNumberLabel, nameDigits, parseBox, pickCallerId, searchLines } from "../../src/lib/phone-lines.js";
 import { encodeWav, wavSeconds } from "../../src/lib/wav.js";
 
 // Numbers as Twilio writes them, however they are typed.
@@ -16,6 +16,18 @@ assert.equal(lineNumberLabel("+17155550100"), "(715) 555-0100");
 assert.equal(extensionDigits(" 203 "), "203");
 assert.equal(extensionDigits("x203"), null);
 assert.equal(extensionDigits(""), null);
+
+// The dial-by-name directory (Sean, Dec 2026): a last name's first three letters, on the keypad.
+assert.equal(nameDigits("Fipps"), "347");
+assert.equal(nameDigits("Pope"), "767");
+assert.equal(nameDigits("O'Neil"), "663", "letters only");
+assert.equal(nameDigits("Wu"), "98", "a short name: what it has");
+assert.equal(nameDigits(null), "");
+const people = [{ id: 1, last_name: "Fipps" }, { id: 2, last_name: "Pope" }, { id: 3, last_name: "Fischer" }];
+assert.deepEqual(directoryMatches(people, "767").map((p) => p.id), [2]);
+assert.deepEqual(directoryMatches(people, "347").map((p) => p.id), [1, 3], "Fipps and Fischer both: a choice");
+assert.deepEqual(directoryMatches(people, "222"), []);
+assert.deepEqual(directoryMatches(people, ""), [], "nothing dialed: no one");
 
 // A voicemail box travels in the webhook's address and back.
 for (const box of [{ kind: "user", id: 42 }, { kind: "line", id: 7 }, { kind: "general", id: null }]) {
