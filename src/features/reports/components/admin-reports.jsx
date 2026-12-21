@@ -98,7 +98,9 @@ export default async function AdminReports({ sp, today }) {
   return (
     <div className="space-y-4" data-admin-reports>
       {campaign ? <div className="flex justify-end"><CampaignPicker campaign={campaign} clears={[]} /></div> : null}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* The cards' row as on the other pages (Dec 2026: "no card effect in Report"): the one pointed at
+          widens and lifts in its colour, the others dim (globals.css, .expand-row). */}
+      <div className="expand-row grid grid-cols-1 gap-4 sm:grid-cols-2 xl:flex" data-from="xl" data-report-tiles>
         <StatTile label="Leads Delivered" value={lt.leads.toLocaleString()} icon={Target} accent="var(--neon-cyan)" series={series.map((m) => m.leads)} seriesLabels={series.map((m) => m.label)}
           note={`${plural(ltProjects, "project")}${lt.invalid_leads ? ` · ${lt.invalid_leads} invalid` : ""}`} action={<Period param="lt" current={period("lt")} params={params} />} />
         <StatTile label="Appointments Set" value={at.appts.toLocaleString()} icon={CalendarCheck} accent="var(--neon-emerald)" series={series.map((m) => m.appts)} seriesLabels={series.map((m) => m.label)}
@@ -188,7 +190,7 @@ export default async function AdminReports({ sp, today }) {
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <div className="expand-row grid grid-cols-1 gap-4 lg:grid-cols-3 xl:flex" data-from="xl">
         <Card data-card="appts-by-rep">
           <SectionHeader label="Appointments by Rep" icon={Radio} action={<Period param="ar" current={period("ar")} params={params} />} />
           <div className="space-y-2.5 p-4">
