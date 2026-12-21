@@ -2,26 +2,34 @@
 
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
-/** match_summary(): each active project's goal, leads, developed and matched since its start, and its matches by renewal month. */
+/**
+ * match_summary(): each active project's goal, leads, developed and matched since its start, its
+ * client's Sales Rep, and its matches by renewal month as last counted (counted_at: when; Dec 2026,
+ * so the page opens at once; see refreshMatchCounts).
+ */
 export async function getMatchSummary() {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("match_summary");
   if (error) throw error;
-  // Each project's client's Sales Rep (Sean, Nov 2026: the list filtered by Sales Rep).
-  const ids = (data ?? []).map((r) => r.project_id);
-  const rep = new Map();
-  for (let i = 0; i < ids.length; i += 500) {
-    const { data: projects } = await supabase.from("projects")
-      .select("id, company:companies(sales_rep:users!companies_sales_rep_id_fkey(first_name, last_name))").in("id", ids.slice(i, i + 500));
-    for (const p of projects ?? []) {
-      const c = Array.isArray(p.company) ? p.company[0] : p.company;
-      const u = Array.isArray(c?.sales_rep) ? c.sales_rep[0] : c?.sales_rep;
-      if (u) rep.set(p.id, [u.first_name, u.last_name].filter(Boolean).join(" ") || null);
-    }
-  }
-  return (data ?? []).map((r) => ({ ...r, leads: Number(r.leads), developed: Number(r.developed), matched: Number(r.matched), matches: Number(r.matches),
-    sales_rep: rep.get(r.project_id) ?? null }));
+  return (data ?? []).map((r) => ({ ...r, leads: Number(r.leads), developed: Number(r.developed), matched: Number(r.matched), matches: Number(r.matches) }));
+}
+
+/** How old the kept match counts may grow before the page has them counted again, behind it. */
+export const MATCH_COUNTS_FRESH_MS = 10 * 60_000;
+
+/**
+ * Count the matches again and keep them (match_counts_refresh(): the active projects in
+ * `projectIds`, or all). With the service role, the only one it's granted to: from the page, after
+ * it's been sent (no signed-in person there), or once an administrator has been checked. Returns an
+ * error message, or null.
+ */
+export async function refreshMatchCounts(projectIds = null) {
+  const admin = createAdminClient();
+  if (!admin) return "No service-role key: the match counts can't be counted again.";
+  const { error } = await admin.rpc("match_counts_refresh", { p_projects: projectIds });
+  return error?.message ?? null;
 }
 
 /** project_matches(): a project's names we have elsewhere with a renewal date, the record matched, soonest renewal first. */

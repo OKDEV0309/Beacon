@@ -74,11 +74,19 @@ try {
   else sql("delete from public.app_settings where key = 'match_results'");
 
   section("The Match report");
+  // Its client's Sales Rep comes with it (Dec 2026: looked up apart before).
+  sql(`update public.companies set sales_rep_id = (select id from public.users where email = 'sean@beacon.test') where id = ${C1}`);
   const sum = await admin.sb.rpc("match_summary");
   const row = (sum.data ?? []).find((r) => Number(r.project_id) === P);
   check("each active project: its goal, its matches by the month and year they next renew", !sum.error && row?.lead_goal === 10 && Number(row.matches) === 2
     && JSON.stringify(Object.fromEntries(Object.entries(row.by_month).sort())) === JSON.stringify(Object.fromEntries([[next("2024-12-20").slice(0, 7), 1], [next("2025-03-01").slice(0, 7), 1]].sort())),
     sum.error?.message ?? JSON.stringify(row));
+  check("…with its client's Sales Rep", row?.sales_rep === sql("select concat_ws(' ', first_name, last_name) from public.users where email = 'sean@beacon.test'"), row?.sales_rep);
+  // Dec 2026: kept, so the page reads them rather than counting every project's matches again.
+  check("…its matches kept, and when they were counted", sql(`select matches from public.match_counts where project_id = ${P}`) === "2" && Boolean(row?.counted_at), row?.counted_at);
+  sql(`update public.match_counts set matches = 7 where project_id = ${P}`);
+  check("…read from there the next time, not counted again", Number((await admin.sb.rpc("match_summary")).data?.find((r) => Number(r.project_id) === P)?.matches) === 7);
+  sql(`update public.match_counts set matches = 2 where project_id = ${P}`);
 
   section("Bringing them in");
   const toDbdev = await admin.sb.rpc("add_matches", { p_project: P, p_leads: [T1], p_to: "dbdev" });
@@ -107,6 +115,8 @@ try {
     const r = await manager.sb.rpc(fn, args);
     check(`${fn}: a manager is refused`, r.error?.code === "42501", r.error?.message ?? "allowed");
   }
+  const recount = await admin.sb.rpc("match_counts_refresh", {});
+  check("counting the matches again: the server's alone, not even an administrator's to call", recount.error?.code === "42501", recount.error?.message ?? "allowed");
 } finally {
   const like = lit(`${TAG}%`);
   sql(`delete from public.notifications where title like ${lit(`%${TAG}%`)} or body like ${lit(`%${TAG}%`)}`);

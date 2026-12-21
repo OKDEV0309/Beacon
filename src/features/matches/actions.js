@@ -5,6 +5,7 @@
 import { revalidatePath } from "next/cache";
 import { currentAppUser, fail, logActivity, ok } from "@/lib/server/action-helpers";
 import { createClient } from "@/lib/supabase/server";
+import { refreshMatchCounts } from "@/features/matches/queries";
 
 /**
  * Bring `leadIds` (a project's matches) in: to its DB Dev list at Viable-Staged with their renewal
@@ -38,6 +39,9 @@ export async function setMatchResults(excluded) {
   const { error } = await supabase.from("app_settings").upsert({ key: "match_results", value: { exclude: names }, updated_at: new Date().toISOString() }, { onConflict: "key" });
   if (error) return fail(error);
   await logActivity(supabase, "matches.results", { entity: "setting", detail: `${names.length} call results left out of matching`, userId: me.id });
+  // Every project's matches counted again with them (the Match Tool keeps its counts: Dec 2026).
+  const recount = await refreshMatchCounts();
+  if (recount) return fail(`Saved, but the matches couldn't be counted again: ${recount}`);
   revalidatePath("/reports/matches", "layout");
   return ok({ excluded: names });
 }

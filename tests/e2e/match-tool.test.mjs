@@ -98,6 +98,14 @@ try {
   const after = await until(async () => { const r = await cells(); return r?.[9] === "2" && r; }, { timeout: 15000 });
   check("1 lead in, none developed, 2 matches added, none left", JSON.stringify([after?.[3], after?.[6], after?.[8], after?.[9]]) === JSON.stringify(["1", "0", "0", "2"]), JSON.stringify(after));
 
+  section("Opens fast: its matches as last counted");
+  // Dec 2026 ("too long when i click the match tool"): kept, and counted again behind the page once old.
+  sql("update public.match_counts set counted_at = now() - interval '3 hours'");
+  await admin.go("/reports/matches", 7000);
+  check("says when they were counted", /Matches counted 3 hours ago/.test((await admin.ev(`document.querySelector('[data-matches-counted]')?.textContent`)) ?? ""),
+    await admin.ev(`document.querySelector('[data-matches-counted]')?.textContent`));
+  check("…and counts them again after the page is sent, for the next look", Boolean(await until(() => sql("select count(*) from public.match_counts where counted_at < now() - interval '1 hour'") === "0" || null, { timeout: 30000 })));
+
   section("Administrators only");
   const manager = await (await browser.newContext({ as: "sean@beacon.test" })).newPage({ width: 1400, height: 900 });
   await manager.go("/reports/matches", 6000);

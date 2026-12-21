@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 103 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 104 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000, 20270529100000, 20270530100000, 20270531100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000, 20270529100000, 20270530100000, 20270531100000, 20270601100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -8688,3 +8688,132 @@ revoke execute on function public.phone_here() from public, anon;
 grant execute on function public.phone_here() to authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270601100000_match_tool_fast.sql
+-- ==============================================================================================================
+
+-- The Match Tool opens fast (Dec 2026: "it is too long when i click the match tool").
+--
+-- Each visit counted every active project's matches afresh: every name on every list looked up by phone and by
+-- business name across all leads (project_matches_raw, 88 projects), and counted each project's developed and
+-- matched leads with two passes over the leads per project. Now:
+--
+--   match_counts            each active project's matches and their renewal months, as last counted.
+--   match_counts_refresh()  counts them again (all active projects, or those given). For the server, in the
+--                           background (service role only): the page asks for it when the counts are over 10
+--                           minutes old, after it has been sent.
+--   match_summary()         reads the counts kept, so it answers at once. It counts afresh, there and then, only a
+--                           project never counted, or with a lead matched since its count (add_matches: its
+--                           matches left are then exact); the rest it returns as kept, with when they were counted
+--                           (counted_at), however old. Developed, matched and leads: one pass over the leads.
+--                           And each project's client's Sales Rep, which the page looked up after it, apart.
+--
+-- Safe to run more than once.
+
+create table if not exists public.match_counts (
+  project_id bigint primary key references public.projects(id) on delete cascade,
+  matches    bigint not null default 0,
+  by_month   jsonb  not null default '{}',
+  counted_on date   not null,
+  counted_at timestamptz not null default now()
+);
+alter table public.match_counts enable row level security;
+revoke all on public.match_counts from anon, authenticated;
+
+-- Counts the matches of the active projects in p_projects (null: all of them) and keeps them.
+create or replace function public.match_counts_refresh(p_projects bigint[] default null)
+returns integer language plpgsql volatile security definer set search_path = public set work_mem = '64MB' as $$
+declare
+  v_today date := (now() at time zone public.business_tz())::date;
+  v_n int;
+begin
+  with pr as (
+    select p.id
+      from public.projects p
+      join public.project_statuses ps on ps.id = p.status_id and ps.name = 'Active'
+      left join public.companies co on co.id = p.company_id
+     where p.deleted_at is null and (co.id is null or co.deleted_at is null)
+       and (p_projects is null or p.id = any(p_projects))
+  ), m as (
+    select pr.id, coalesce(sum(x.k), 0)::bigint as n,
+           coalesce(jsonb_object_agg(x.mon, x.k) filter (where x.mon is not null), '{}') as by_month
+      from pr
+      left join lateral (
+        select to_char(mm.renewal, 'YYYY-MM') as mon, count(*) as k
+          from public.project_matches_raw(pr.id, v_today) mm group by 1
+      ) x on true
+     group by pr.id
+  )
+  insert into public.match_counts (project_id, matches, by_month, counted_on, counted_at)
+  select m.id, m.n, m.by_month, v_today, now() from m
+  on conflict (project_id) do update
+    set matches = excluded.matches, by_month = excluded.by_month, counted_on = excluded.counted_on, counted_at = excluded.counted_at;
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
+revoke execute on function public.match_counts_refresh(bigint[]) from public, anon, authenticated;
+grant execute on function public.match_counts_refresh(bigint[]) to service_role;
+
+-- It writes the counts it had to make, so it is no longer stable, and it returns when they were counted.
+drop function if exists public.match_summary();
+create or replace function public.match_summary()
+returns table (project_id bigint, project text, type text, client text, status text, start_date date, due_date date,
+               lead_goal int, leads bigint, developed bigint, matched bigint, matches bigint, by_month jsonb, counted_at timestamptz,
+               sales_rep text)
+language plpgsql volatile security definer set search_path = public set work_mem = '64MB' as $$
+declare
+  v_stale bigint[];
+begin
+  if not public.is_admin() then
+    raise exception 'The Match Tool is for administrators' using errcode = '42501';
+  end if;
+
+  -- Those never counted, or with a lead matched since: counted now.
+  select array_agg(p.id) into v_stale
+    from public.projects p
+    join public.project_statuses ps on ps.id = p.status_id and ps.name = 'Active'
+    left join public.companies co on co.id = p.company_id
+    left join public.match_counts mc on mc.project_id = p.id
+   where p.deleted_at is null and (co.id is null or co.deleted_at is null)
+     and (mc.project_id is null
+          or exists (select 1 from public.leads l
+                      where coalesce(l.source_project_id, l.project_id) = p.id
+                        and l.matched_at is not null and l.matched_at > mc.counted_at));
+  if v_stale is not null then
+    perform public.match_counts_refresh(v_stale);
+  end if;
+
+  return query
+  with pr as (
+    select p.id, p.name, t.code, co.name as client, ps.name as status, p.start_date, p.end_date, p.lead_goal,
+           (p.start_date::timestamp at time zone public.business_tz()) as since,
+           nullif(btrim(concat_ws(' ', nullif(u.first_name, ''), nullif(u.last_name, ''))), '') as sales_rep
+      from public.projects p
+      join public.project_statuses ps on ps.id = p.status_id and ps.name = 'Active'
+      left join public.project_types t on t.id = p.project_type_id
+      left join public.companies co on co.id = p.company_id
+      left join public.users u on u.id = co.sales_rep_id
+     where p.deleted_at is null and (co.id is null or co.deleted_at is null)
+  ), counts as (
+    -- A lead counts to the project it was developed on (its DB Dev project once sent on). One pass.
+    select pr.id as pid,
+           count(*) filter (where l.promoted_at is not null or (l.matched_at is not null and l.stage = 'appt')) as leads,
+           count(*) filter (where l.promoted_at is not null and l.matched_at is null and l.dbdv_user_id is not null
+                              and (pr.since is null or l.promoted_at >= pr.since)) as developed,
+           count(*) filter (where l.matched_at is not null and (pr.since is null or l.matched_at >= pr.since)) as matched
+      from public.leads l
+      join pr on pr.id = coalesce(l.source_project_id, l.project_id)
+     where l.deleted_at is null
+     group by pr.id
+  )
+  select pr.id, pr.name, pr.code, pr.client, pr.status, pr.start_date, pr.end_date, pr.lead_goal,
+         coalesce(c.leads, 0), coalesce(c.developed, 0), coalesce(c.matched, 0),
+         coalesce(mc.matches, 0), coalesce(mc.by_month, '{}'), mc.counted_at, pr.sales_rep
+    from pr
+    left join counts c on c.pid = pr.id
+    left join public.match_counts mc on mc.project_id = pr.id
+   order by pr.client, pr.name;
+end $$;
+revoke execute on function public.match_summary() from public, anon;
+grant execute on function public.match_summary() to authenticated;
