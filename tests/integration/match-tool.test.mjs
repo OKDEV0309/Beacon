@@ -48,6 +48,14 @@ const savedSetting = sql("select coalesce(value::text, '') from public.app_setti
 lead(PA, "Gamma Co Again", { phone: "602-555-1003" }, { wc_xdate: "2025-06-01" });
 
 const admin = await signIn("admin@beacon.test");
+// As the Match Tool's page reads it: the projects marked stale counted by the server, then read.
+async function summary() {
+  const first = await admin.sb.rpc("match_summary");
+  const stale = (first.data ?? []).filter((r) => r.stale).map((r) => Number(r.project_id));
+  if (!stale.length) return first;
+  sql(`select public.match_counts_refresh(array[${stale.join(",")}]::bigint[])`);
+  return admin.sb.rpc("match_summary");
+}
 const manager = await signIn("sean@beacon.test");
 const next = (d) => sql(`select public.next_renewal('${d}', (now() at time zone public.business_tz())::date)`);
 const leadRow = (id) => JSON.parse(sql(`select row_to_json(x) from (select l.project_id, l.stage, l.source_project_id, l.dbdv_user_id, l.promoted_at is not null as promoted,
@@ -76,7 +84,9 @@ try {
   section("The Match report");
   // Its client's Sales Rep comes with it (Dec 2026: looked up apart before).
   sql(`update public.companies set sales_rep_id = (select id from public.users where email = 'sean@beacon.test') where id = ${C1}`);
-  const sum = await admin.sb.rpc("match_summary");
+  const first = (await admin.sb.rpc("match_summary")).data?.find((r) => Number(r.project_id) === P);
+  check("a project never counted is marked to be counted, not counted there and then (the 8-second limit: Dec 2026)", first?.stale === true && first?.counted_at === null, JSON.stringify(first));
+  const sum = await summary();
   const row = (sum.data ?? []).find((r) => Number(r.project_id) === P);
   check("each active project: its goal, its matches by the month and year they next renew", !sum.error && row?.lead_goal === 10 && Number(row.matches) === 2
     && JSON.stringify(Object.fromEntries(Object.entries(row.by_month).sort())) === JSON.stringify(Object.fromEntries([[next("2024-12-20").slice(0, 7), 1], [next("2025-03-01").slice(0, 7), 1]].sort())),
@@ -85,7 +95,8 @@ try {
   // Dec 2026: kept, so the page reads them rather than counting every project's matches again.
   check("…its matches kept, and when they were counted", sql(`select matches from public.match_counts where project_id = ${P}`) === "2" && Boolean(row?.counted_at), row?.counted_at);
   sql(`update public.match_counts set matches = 7 where project_id = ${P}`);
-  check("…read from there the next time, not counted again", Number((await admin.sb.rpc("match_summary")).data?.find((r) => Number(r.project_id) === P)?.matches) === 7);
+  const kept = (await admin.sb.rpc("match_summary")).data?.find((r) => Number(r.project_id) === P);
+  check("…read from there the next time, not counted again", Number(kept?.matches) === 7 && kept?.stale === false, JSON.stringify(kept));
   sql(`update public.match_counts set matches = 2 where project_id = ${P}`);
 
   section("Bringing them in");
@@ -104,7 +115,8 @@ try {
   check("a name matched already is not matched again", !again.error && again.data === 0, again.error?.message ?? again.data);
 
   section("Counted toward the goal, never as developed");
-  const after = (await admin.sb.rpc("match_summary")).data?.find((r) => Number(r.project_id) === P);
+  check("a lead matched since its count marks it to be counted again", (await admin.sb.rpc("match_summary")).data?.find((r) => Number(r.project_id) === P)?.stale === true);
+  const after = (await summary()).data?.find((r) => Number(r.project_id) === P);
   check("the report: 1 lead in (the match sent on), 0 developed, 2 matches added, none left", Number(after?.leads) === 1 && Number(after?.developed) === 0 && Number(after?.matched) === 2 && Number(after?.matches) === 0, JSON.stringify(after));
   const today = sql("select (now() at time zone public.business_tz())::date");
   const counts = await admin.sb.rpc("report_counts", { p_from: today, p_to: today });

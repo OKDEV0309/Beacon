@@ -19,17 +19,33 @@ export async function getMatchSummary() {
 /** How old the kept match counts may grow before the page has them counted again, behind it. */
 export const MATCH_COUNTS_FRESH_MS = 10 * 60_000;
 
+/** Projects counted per request, and requests at once: each request must end within the database's 8 seconds. */
+const COUNT_BATCH = 8;
+const COUNT_AT_ONCE = 4;
+
 /**
- * Count the matches again and keep them (match_counts_refresh(): the active projects in
- * `projectIds`, or all). With the service role, the only one it's granted to: from the page, after
- * it's been sent (no signed-in person there), or once an administrator has been checked. Returns an
- * error message, or null.
+ * Count the matches of `projectIds` again and keep them (match_counts_refresh()). With the service
+ * role, the only one it's granted to: from the page, after it's been sent (no signed-in person
+ * there), or once an administrator has been checked. A few projects per request, as every request is
+ * stopped at 8 seconds (the service role's too: Dec 2026, the first look at the Match Tool counting
+ * all 88 at once failed). Returns an error message, or null.
  */
-export async function refreshMatchCounts(projectIds = null) {
+export async function refreshMatchCounts(projectIds) {
   const admin = createAdminClient();
   if (!admin) return "No service-role key: the match counts can't be counted again.";
-  const { error } = await admin.rpc("match_counts_refresh", { p_projects: projectIds });
-  return error?.message ?? null;
+  const ids = [...new Set((projectIds ?? []).map(Number).filter(Boolean))];
+  const batches = [];
+  for (let i = 0; i < ids.length; i += COUNT_BATCH) batches.push(ids.slice(i, i + COUNT_BATCH));
+  const errors = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(COUNT_AT_ONCE, batches.length) }, async () => {
+    while (next < batches.length) {
+      const batch = batches[next++];
+      const { error } = await admin.rpc("match_counts_refresh", { p_projects: batch });
+      if (error) errors.push(error.message);
+    }
+  }));
+  return errors.length ? errors[0] : null;
 }
 
 /** project_matches(): a project's names we have elsewhere with a renewal date, the record matched, soonest renewal first. */

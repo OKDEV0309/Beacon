@@ -26,17 +26,26 @@ const day = (iso) => (iso ? formatIso(iso, "medium") : "—");
  *
  * Its matches are as last counted (Dec 2026: counting them all afresh made it slow to open); once
  * they're over 10 minutes old, they're counted again after the page has been sent, for the next look.
+ * A project never counted, or with a lead matched since its count, is counted before the page is.
  */
 export default async function MatchReport() {
   const me = await getCurrentUser();
   if (me?.role !== "admin") notFound();
-  const [rows, today, results] = await Promise.all([getMatchSummary(), getBusinessToday(), getMatchResults()]);
+  let [rows, today, results] = await Promise.all([getMatchSummary(), getBusinessToday(), getMatchResults()]);
+  // Projects never counted, or with a lead matched since: counted now, by the server a few at a time
+  // (the database stops each request at 8 seconds, and the first look counts them all), then read.
+  const stale = rows.filter((r) => r.stale).map((r) => r.project_id);
+  if (stale.length) {
+    const failed = await refreshMatchCounts(stale);
+    if (failed) console.error("[match-tool] counting the matches:", failed);
+    rows = await getMatchSummary(); // those counted kept, even if some weren't
+  }
   const { months: soon, label: soonLabel } = renewingSoon(today);
   const counted = Math.min(...rows.map((r) => (r.counted_at ? Date.parse(r.counted_at) : Infinity)));
   const age = Number.isFinite(counted) ? Date.now() - counted : null;
   if (age !== null && age > MATCH_COUNTS_FRESH_MS) {
     after(async () => {
-      const failed = await refreshMatchCounts();
+      const failed = await refreshMatchCounts(rows.map((r) => r.project_id));
       if (failed) console.error("[match-tool] counting the matches again:", failed);
     });
   }
