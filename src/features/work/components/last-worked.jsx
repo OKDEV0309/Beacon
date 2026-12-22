@@ -18,7 +18,8 @@ export default function LastWorked({ data, who = null, sheet }) {
   const hours = [first && last && first !== last ? `${first} – ${last}` : first, first ? zone : null].filter(Boolean).join(" ");
 
   return (
-    <Card data-last-worked={day}>
+    // #last-worked: Hourly Progress's projects open here (Sean, Dec 2026).
+    <Card id="last-worked" className="scroll-mt-24" data-last-worked={day}>
       <SectionHeader label={who ? `The Last Time ${who} Worked It` : "The Last Time You Worked It"} icon={History} />
       <div className="space-y-3 p-5">
         <p className="text-sm" data-last-worked-summary>

@@ -5,6 +5,8 @@ import { fullName, shortName } from "@/lib/format";
 import { readAll } from "@/lib/server/query-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { NO_MANAGER, personShort, sortPipeline } from "@/lib/pipeline";
+import { todayIn } from "@/lib/dates";
+import { knownZone } from "@/lib/own-clock";
 
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -219,6 +221,35 @@ export { getBusinessTimeZone } from "@/lib/server/business-day";
  * report): { hours: [{ hour, calls, leads, appointments }], first, last,
  * month: { calls, leads, appointments } }. Agents may ask only for their own.
  */
+/**
+ * The projects someone is on, each with the last day they worked it and what they did that day (Sean, Dec 2026:
+ * Hourly Progress, for the administrators: "their last worked status by project and by manager"): calls, the
+ * leads and appointments credited, and their names still to call. Most recently worked first; never worked last.
+ * manager_projects_worked(); `day` on the manager's own clock, `today` there too.
+ */
+export async function getManagerProjectsWorked(userId) {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("manager_projects_worked", { p_user_id: Number(userId) });
+  if (error) throw error;
+  const n = (v) => Number(v) || 0;
+  return (data ?? []).map((r) => ({
+    id: r.project_id,
+    name: r.name,
+    client: r.client ?? "—",
+    companyId: r.company_id,
+    salesRepId: r.sales_rep_id,
+    type: r.type,
+    status: r.status,
+    lastWorked: r.last_worked,
+    day: r.worked_day,
+    today: todayIn(knownZone(r.tz, "America/Phoenix")),
+    calls: n(r.calls),
+    leads: n(r.leads),
+    appointments: n(r.appointments),
+    namesLeft: n(r.names_left),
+  }));
+}
+
 export async function getHourlyProgress({ userId, day }) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("hourly_progress", { p_user_id: Number(userId), p_day: day });

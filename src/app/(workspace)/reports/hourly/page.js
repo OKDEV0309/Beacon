@@ -6,7 +6,8 @@ import ParamSelect from "@/components/shared/param-select";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import HourlyDayPicker from "@/features/reports/components/hourly-day-picker";
-import { getHourlyProgress } from "@/features/reports/queries";
+import { getHourlyProgress, getManagerProjectsWorked } from "@/features/reports/queries";
+import ManagerProjectsWorked from "@/features/reports/components/manager-projects-worked";
 import { getAssignableStaff } from "@/features/users/queries";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
 import { getCurrentUser } from "@/lib/server/session";
@@ -33,7 +34,14 @@ export default async function HourlyProgress({ searchParams }) {
   const staff = canPick ? await getAssignableStaff() : [];
   const userId = canPick && /^[1-9]\d{0,17}$/.test(sp?.user ?? "") && staff.some((u) => String(u.id) === sp.user) ? Number(sp.user) : me.id;
   const day = isIsoDate(sp?.day) && sp.day <= today ? sp.day : today;
-  const data = await getHourlyProgress({ userId, day });
+  // The administrators: the person's projects and when each was last worked (Sean, Dec 2026); their own clients'
+  // to begin with (companies.sales_rep_id), ?clients=all for every one.
+  const admin = me?.role === "admin";
+  const allClients = sp?.clients === "all";
+  const [data, projects] = await Promise.all([getHourlyProgress({ userId, day }), admin
+    // Without its migration (20270606100000) yet, Hourly Progress as it was.
+    ? getManagerProjectsWorked(userId).catch((err) => { console.error("[hourly] projects last worked:", err?.message ?? err); return null; }) : null]);
+  const shownProjects = projects ? (allClients ? projects : projects.filter((p) => p.salesRepId === me.id)) : null;
   const who = canPick ? staff.find((u) => u.id === userId)?.name ?? "Me" : "Me";
 
   const worked = data.hours.map((h) => h.hour);
@@ -45,7 +53,7 @@ export default async function HourlyProgress({ searchParams }) {
   const total = hours.reduce((t, h) => ({ calls: t.calls + h.calls, leads: t.leads + h.leads, appointments: t.appointments + h.appointments }), { calls: 0, leads: 0, appointments: 0 });
   const busy = hours.filter((h) => h.calls).length;
   const time = (iso) => (iso ? new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(iso)) : "—");
-  const link = (d) => `/reports/hourly?${new URLSearchParams({ ...(canPick ? { user: String(userId) } : {}), day: d })}`;
+  const link = (d) => `/reports/hourly?${new URLSearchParams({ ...(canPick ? { user: String(userId) } : {}), day: d, ...(allClients ? { clients: "all" } : {}) })}`;
 
   const figures = [
     // The chart's own colours (globals.css: --hourly-*), so the figures match their bars.
@@ -112,6 +120,9 @@ export default async function HourlyProgress({ searchParams }) {
             </div>
           </div>
         </Card>
+
+        {shownProjects ? <ManagerProjectsWorked rows={shownProjects} userId={userId} who={staff.find((u) => u.id === userId)?.name ?? "Me"}
+          mine={userId === me.id} allClients={allClients} totalAll={projects.length} /> : null}
       </div>
     </>
   );
