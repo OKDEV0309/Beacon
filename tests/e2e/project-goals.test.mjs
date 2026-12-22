@@ -2,7 +2,7 @@
  * Project Goals, narrowed and ordered (Oct 2026): by the client's Sales Rep
  * and the kind of project (DB Dev or Appts), each with All; and ordered by
  * leads or appointments owed or % complete, high or low, the projects
- * without that goal last.
+ * without that goal last. A client and a project to find (Dec 2026).
  *
  * Removes everything it made.
  *
@@ -67,6 +67,28 @@ try {
   check("a Sales Rep: their clients' projects, with no filter chosen", await seen("") === "A1,A2", await seen(""));
   check("…the filter saying so", /\(me\)/.test(await seanPage.ev(`document.querySelector('[data-goal-filters]')?.innerText ?? ''`)));
   check("…All: everyone's", await seen("?rep=all") === "A1,A2,B1", await seen("?rep=all"));
+
+  // Sean, Dec 2026: "Can you add a filter for 'Project' and 'Client'? List is growing".
+  section("A client, a project");
+  await admin.go("/reports/goals", 5000);
+  const filters = await until(async () => { const t = await admin.ev(`document.querySelector('[data-goal-filters]')?.innerText.replace(/\\s+/g, ' ') ?? ''`); return /Client/i.test(t) && t; }, { timeout: 15000 });
+  check("Client and Project beside the rest", /Client/i.test(filters) && /Project/i.test(filters), filters);
+  check("a client's projects", named(await ours(`?client=${A}`)).split(",").sort().join() === "A1,A2", named(await ours(`?client=${A}`)));
+  check("…the other client's", named(await ours(`?client=${B}`)) === "B1");
+  check("one project", named(await ours(`?project=${A1}`)) === "A1");
+  check("…not one of the client picked: that client's, all of them", named(await ours(`?client=${B}&project=${A1}`)) === "B1");
+  check("a client the Sales Rep leaves out: not applied", named(await ours(`?rep=${MIKE}&client=${A}`)) === "B1");
+  // In the menu: the client picked by name, which leaves its projects to pick from.
+  await ours(`?project=${B1}`);
+  await admin.mouseClick('button[data-param="client"]');
+  await until(() => admin.ev(`!!document.querySelector('[role=menuitemradio]')`));
+  await admin.ev(`[...document.querySelectorAll('[role=menuitemradio]')].find((i) => i.textContent.trim() === ${JSON.stringify(`${TAG} Sean's Client`)}).click()`);
+  const url = await until(async () => { const u = await admin.url(); return u.includes(`client=${A}`) ? u : null; });
+  check("picked in the menu: in the address, the project picked before let go", Boolean(url) && !url.includes("project="), url);
+  await admin.mouseClick('button[data-param="project"]');
+  const projectsListed = await until(async () => { const o = await admin.ev(`[...document.querySelectorAll('[role=menuitemradio]')].map((i) => i.textContent.trim())`); return o.length ? o : null; });
+  check("…Project then lists that client's projects only", projectsListed?.includes(`${TAG} A DBDev`) && !projectsListed.includes(`${TAG} B DBDev`), JSON.stringify(projectsListed));
+  await admin.key("Escape");
 
   section("Ordered high or low");
   check("leads owed, most first", named(await ours("?sort=leads_owed")) === "A2,A1,B1", named(await ours("?sort=leads_owed")));

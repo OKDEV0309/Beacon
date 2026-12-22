@@ -46,8 +46,17 @@ export default async function GoalsReport({ searchParams }) {
   const repParam = sp?.rep === "all" ? "all" : reps.some((r) => String(r.id) === sp?.rep) ? sp.rep : null;
   const chosenRep = repParam ?? (projects.some((p) => p.salesRepId === me?.id) ? String(me.id) : "all");
   const rep = chosenRep === "all" ? "" : chosenRep;
-  const withGoals = projects.filter((p) => !p.raw.deleted_at && (p.raw.lead_goal || p.raw.appt_goal || p.raw.lead_goal_month || p.raw.appt_goal_month)
+  const goaled = projects.filter((p) => !p.raw.deleted_at && (p.raw.lead_goal || p.raw.appt_goal || p.raw.lead_goal_month || p.raw.appt_goal_month)
     && (!type || p.type === type) && (!rep || String(p.salesRepId) === rep));
+  // A client and a project to find (Sean, Dec 2026: "List is growing … a lot easier if I can search for the client"):
+  // each picked from those the Sales Rep and Type leave, a project from its client's when one is picked.
+  const clients = [...new Map(goaled.filter((p) => p.clientId).map((p) => [String(p.clientId), p.client])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label }));
+  const client = clients.some((c) => c.value === sp?.client) ? sp.client : "";
+  const ofClient = client ? goaled.filter((p) => String(p.clientId) === client) : goaled;
+  const projectOptions = [...ofClient].sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ value: String(p.id), label: p.name }));
+  const project = projectOptions.some((o) => o.value === sp?.project) ? sp.project : "";
+  const withGoals = project ? ofClient.filter((p) => String(p.id) === project) : ofClient;
   // Counted as on each project's page, every project in one read (Dec 2026: a read for each client, all at once,
   // ran past the time limit and the page never showed).
   const ids = withGoals.map((p) => p.id);
@@ -92,6 +101,8 @@ export default async function GoalsReport({ searchParams }) {
           <SectionHeader wrap label="Project Goals" icon={Goal}
             action={(
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-goal-filters>
+                <ParamSelect name="client" label="Client" value={client} options={clients} clears={["page", "project"]} />
+                <ParamSelect name="project" label="Project" value={project} options={projectOptions} />
                 <ParamSelect name="rep" label="Sales Rep" value={chosenRep} placeholder={null}
                   options={[{ value: "all", label: "All" }, ...reps.map((r) => ({ value: String(r.id), label: r.id === me?.id ? `${r.name} (me)` : r.name }))]} />
                 <ParamSelect name="type" label="Type" value={type} options={TYPES.map(([value, label]) => ({ value, label }))} />
@@ -101,7 +112,7 @@ export default async function GoalsReport({ searchParams }) {
             )} />
           {rows.length === 0 ? (
             <p className="p-10 text-center text-sm text-muted-foreground">
-              {show === "open" && !rep && !type ? "No project has a goal yet. Edit a project to give it a lead or appointment goal." : "No projects to show."}
+              {show === "open" && !rep && !type && !client && !project ? "No project has a goal yet. Edit a project to give it a lead or appointment goal." : "No projects to show."}
             </p>
           ) : (
             <div className="overflow-x-auto">
