@@ -6,15 +6,16 @@ import { formatIso, relativeDay } from "@/lib/dates";
 
 /**
  * The last time someone worked a project, under Best Times to Call (Sean, Dec 2026, for Jen: "show what happened,
- * what they did on their last time they worked it"): the day and the hours, how many calls, the results they came
- * to, and each name called, opening its lead sheet. `data`: getLastWorked(); `who` names another rep being looked
+ * what they did on their last time they worked it"): the day and the hours (on their clock, its zone named), how
+ * many calls, the results they came to, and each name called, opening its lead sheet. `data`: getLastWorked(); `who` names another rep being looked
  * at ("Jen"), else it's the reader's own; `sheet(leadId)`: a name's link.
  */
 export default function LastWorked({ data, who = null, sheet }) {
-  const { day, today, first, last, calls } = data;
+  const { day, today, first, last, zone, calls } = data;
   const results = [...calls.reduce((m, c) => m.set(c.result, (m.get(c.result) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
   const when = day === today ? "today" : relativeDay(day, today);
-  const hours = first && last && first !== last ? `${first} – ${last}` : first;
+  // On the clock of whoever made the calls, said which (Sean, Dec 2026: "the time zone for the manager").
+  const hours = [first && last && first !== last ? `${first} – ${last}` : first, first ? zone : null].filter(Boolean).join(" ");
 
   return (
     <Card data-last-worked={day}>

@@ -13,6 +13,8 @@ import { getCurrentUser } from "@/lib/server/session";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { RENEWAL_LINES, cleanCriteria } from "@/lib/call-list-filter";
+import { knownZone, zoneShort } from "@/lib/own-clock";
+import { one } from "@/lib/server/query-helpers";
 
 const TYPE_LABEL = { DBDV: "Database development", APPT: "Appointment setting" };
 
@@ -194,17 +196,23 @@ export async function getNextOnList(projectId, except = []) {
 /**
  * The last day someone worked a project (Sean, Dec 2026, for Jen: My Projects says "4 days ago"; what was done
  * then? "How many calls … under the names that she called, she could click on them"): the calls they logged on it
- * that day (the business's), first to last. The same calls Last worked counts (call_records, work_projects()).
- * { day, today, first, last, calls: [{ id, at, time, leadId, company, contact, result }] }, or null when never.
+ * that day, first to last. The same calls Last worked counts (call_records, work_projects()). The day and times on
+ * the clock of whoever made the calls (Sean, Dec 2026: "make it the time zone for the manager"; Users › Time zone),
+ * the business's when they have none.
+ * { day, today, first, last, zone, calls: [{ id, at, time, leadId, company, contact, result }] }, or null when never.
  */
 export async function getLastWorked(projectId, userId) {
   if (!userId) return null;
   const supabase = await createClient();
-  const { data: latest, error } = await supabase.from("call_records").select("call_date")
-    .eq("project_id", projectId).eq("user_id", userId).order("call_date", { ascending: false }).limit(1).maybeSingle();
+  const [{ data: latest, error }, { data: who }, business] = await Promise.all([
+    supabase.from("call_records").select("call_date")
+      .eq("project_id", projectId).eq("user_id", userId).order("call_date", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("users").select("zone:timezones!users_timezone_id_fkey(iana)").eq("id", userId).maybeSingle(),
+    getBusinessTimeZone(),
+  ]);
   if (error) throw error;
   if (!latest) return null;
-  const tz = await getBusinessTimeZone();
+  const tz = knownZone(one(who?.zone)?.iana, business);
   const day = todayIn(tz, new Date(latest.call_date));
   // That day, wherever the business is: the 30 hours before its last call hold all of it.
   const since = new Date(new Date(latest.call_date).getTime() - 30 * 3600 * 1000).toISOString();
@@ -223,7 +231,7 @@ export async function getLastWorked(projectId, userId) {
     contact: c.lead?.contact_name ?? "",
     result: c.result?.name ?? c.call_result ?? "—",
   }));
-  return { day, today: todayIn(tz), first: calls[0]?.time ?? null, last: calls.at(-1)?.time ?? null, calls };
+  return { day, today: todayIn(tz), first: calls[0]?.time ?? null, last: calls.at(-1)?.time ?? null, zone: zoneShort(tz, new Date(latest.call_date)), calls };
 }
 
 /**

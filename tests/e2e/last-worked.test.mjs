@@ -2,7 +2,8 @@
  * The Last Time You Worked It, on a project's call list (Sean, Dec 2026, for Jen: My Projects says "4 days ago";
  * what was done then?): the day and hours of the last calls logged on it, how many, their results, and each name
  * called, opening its lead sheet. Only that day's, and only the rep's own; a manager looking at a rep's list sees
- * the rep's.
+ * the rep's. On the clock of whoever made the calls (Sean, Dec 2026: "the time zone for the manager"): Sean's
+ * Central; Mike, with none set, the business's.
  *
  * Removes what it made.
  *
@@ -37,6 +38,9 @@ log(leads[2], SEAN, NO_CONTACT, at(4, "11:05"));
 log(leads[3], SEAN, LEFT_MESSAGE, at(6, "14:00"));
 log(leads[3], MIKE, NO_CONTACT, at(1, "10:00"));
 
+const zonesBefore = sql(`select string_agg(id || ':' || coalesce(timezone_id::text, 'null'), ',') from public.users where id in (${SEAN}, ${MIKE})`);
+sql(`update public.users set timezone_id = (select id from public.timezones where iana = 'America/Chicago') where id = ${SEAN}`);
+sql(`update public.users set timezone_id = null where id = ${MIKE}`);
 const browser = await launchBrowser();
 try {
   const card = (page) => page.ev(`(() => { const c = document.querySelector('[data-last-worked]'); if (!c) return null;
@@ -50,10 +54,10 @@ try {
   await sean.go(`/work/${APPT}`, 6000);
   const mine = await until(() => card(sean));
   check("under Best Times: the last day he worked it", mine?.day === DAY, JSON.stringify(mine));
-  check("…its hours and how many calls", /9:15 AM – 11:05 AM/.test(mine?.summary ?? "") && /3 calls/.test(mine?.summary ?? "") && /4 days ago/.test(mine?.summary ?? ""), mine?.summary);
+  check("…its hours on his clock (Central), and how many calls", /10:15 AM – 12:05 PM CST/.test(mine?.summary ?? "") && /3 calls/.test(mine?.summary ?? "") && /4 days ago/.test(mine?.summary ?? ""), mine?.summary);
   check("…the results they came to", JSON.stringify(mine?.results) === JSON.stringify(["Lead-No Contact 2", "Lead-Left Message 1"]), JSON.stringify(mine?.results));
   check("…each name called, in order, with its time and result", mine?.calls.map((c) => c.lead).join() === leads.slice(0, 3).join()
-    && mine.calls[0].text.includes("9:15 AM") && mine.calls[0].text.includes(`${TAG} Alpha Co`) && mine.calls[0].text.includes("Pat Alpha") && mine.calls[1].text.includes("Lead-Left Message"), JSON.stringify(mine?.calls));
+    && mine.calls[0].text.includes("10:15 AM") && mine.calls[0].text.includes(`${TAG} Alpha Co`) && mine.calls[0].text.includes("Pat Alpha") && mine.calls[1].text.includes("Lead-Left Message"), JSON.stringify(mine?.calls));
   check("…opening its lead sheet on this list", mine?.calls[0].href === `/leads/${leads[0]}?project=${APPT}`, mine?.calls[0].href);
   check("not an earlier day's, nor another manager's", !mine?.calls.some((c) => c.lead === leads[3]), JSON.stringify(mine?.calls));
   await sean.click("[data-last-worked-call] a", `${TAG} Bravo Co`);
@@ -63,10 +67,12 @@ try {
   const mike = await (await browser.newContext({ as: "mike@beacon.test" })).newPage({ width: 1400, height: 1000 });
   await mike.go(`/work/${APPT}?rep=${SEAN}`, 6000);
   const his = await until(() => card(mike));
-  check("Sean's last day, named as his", his?.day === DAY && /Sean/.test(await mike.ev(`document.querySelector('[data-last-worked]').textContent`)), JSON.stringify(his));
+  check("Sean's last day, named as his, on his clock", his?.day === DAY && /Sean/.test(await mike.ev(`document.querySelector('[data-last-worked]').textContent`))
+    && /10:15 AM – 12:05 PM CST/.test(his.summary), JSON.stringify(his));
   await mike.go(`/work/${APPT}`, 6000);
   const mikes = await until(() => card(mike));
-  check("…and on his own list, his own: yesterday, one call", mikes?.calls.length === 1 && /yesterday/.test(mikes.summary) && /1 call\b/.test(mikes.summary), JSON.stringify(mikes));
+  check("…and on his own list, his own: yesterday, one call, on the business's clock (no time zone of his own)", mikes?.calls.length === 1 && /yesterday/.test(mikes.summary) && /1 call\b/.test(mikes.summary)
+    && /10:00 AM MST/.test(mikes.summary), JSON.stringify(mikes));
 
   section("Never worked");
   sql(`delete from public.call_records where project_id = ${APPT} and user_id = ${MIKE}`);
@@ -75,6 +81,7 @@ try {
   check("no card", !(await mike.ev(`!!document.querySelector('[data-last-worked]')`)));
 } finally {
   browser.close();
+  for (const pair of zonesBefore.split(",")) { const [id, tz] = pair.split(":"); sql(`update public.users set timezone_id = ${tz} where id = ${id}`); }
   sql(`delete from public.call_records where project_id = ${APPT}`);
   sql(`delete from public.leads where project_id = ${APPT}`);
   sql(`delete from public.project_assignments where project_id = ${APPT}`);
