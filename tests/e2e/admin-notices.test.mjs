@@ -78,10 +78,14 @@ try {
   const asImport = (statement) => sql(`begin; select set_config('request.headers', '{"x-lighthouse-import":"1"}', true); ${statement}; commit;`);
   const imported = [lead(P_MINE, "Imported A"), lead(P_MINE, "Imported B")];
   const repBefore = got(REP, `% appointments set for ${TAG} Theirs`);
+  const allSet = () => Number(sql(`select count(*) from public.notifications where title like ${lit(`% appointments set for ${TAG}%`)}`));
+  const allBefore = allSet();
   asImport(`insert into public.appointments (lead_id, project_id, appt_date, appt_time)
     select l.id, l.project_id, current_date + 3, '10:00 AM' from public.leads l where l.id in (${imported.join(",")})`);
   check("an import's appointments: not to the client", got(CLIENT, `% appointments set for ${TAG}%`) === 0);
-  check("…still to the Sales Rep's administrator", got(REP, `% appointments set for ${TAG} Theirs`) === repBefore + 1);
+  // Sean, Dec 2026: no administrator or Sales Rep either, for the old appointments a list brings in.
+  check("…nor the Sales Rep's administrator", got(REP, `% appointments set for ${TAG} Theirs`) === repBefore);
+  check("…nor anyone", allSet() === allBefore);
   asImport(`update public.leads set assigned_user_id = ${AGENT} where id in (${imported.join(",")})`);
   check("an import's share-out: not to the agent", got(AGENT, "%assigned to you%") === 0);
   appts(lead(P_MINE, "Set In App"));
