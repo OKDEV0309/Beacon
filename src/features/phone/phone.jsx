@@ -973,11 +973,23 @@ export function PhoneProvider({ children, tracked = false }) {
                   {/* Call, or end the call (at the foot during a call, where a phone has it). */}
                   <div className={cn("flex items-center justify-center gap-4", active ? "mt-auto pt-5" : "mt-3")}>
                     {active ? (
-                      <button type="button" onClick={endCall} aria-label="End the call" data-phone-end
-                        title={line.can.hangUp || call.test ? "End the call" : "End: stops the timer here (hang up in your calling app)"}
-                        className="flex size-14 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_0_18px_-6px_rgb(244_63_94)] transition-transform hover:scale-105 active:scale-95">
-                        <PhoneOff className="size-6" />
-                      </button>
+                      <>
+                        {/* The keypad open during a call: Hide, beside End (where a phone has it), back to Mute and Record
+                            (Dec 2026: once open, the call's other controls were gone until it ended). */}
+                        {controls.keys ? <span aria-hidden className="w-16" /> : null}
+                        <button type="button" onClick={endCall} aria-label="End the call" data-phone-end
+                          title={line.can.hangUp || call.test ? "End the call" : "End: stops the timer here (hang up in your calling app)"}
+                          className="flex size-14 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_0_18px_-6px_rgb(244_63_94)] transition-transform hover:scale-105 active:scale-95">
+                          <PhoneOff className="size-6" />
+                        </button>
+                        {controls.keys ? (
+                          <button type="button" onClick={() => setControls((c) => ({ ...c, keys: false }))} data-phone-hide-keypad
+                            title="Hide the keypad: back to Mute and Record"
+                            className="w-16 rounded-md py-2 text-sm font-medium text-primary transition-colors hover:bg-primary/10">
+                            Hide
+                          </button>
+                        ) : null}
+                      </>
                     ) : (
                       <button type="button" onClick={() => startCall(value, lead)} disabled={!telOf(value)} aria-label="Call" data-phone-call
                         className="flex size-14 items-center justify-center rounded-full bg-emerald-500 text-white shadow-[0_0_18px_-6px_var(--neon-emerald)] transition-transform hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-40">
