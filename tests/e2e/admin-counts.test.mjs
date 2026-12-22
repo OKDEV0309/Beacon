@@ -27,6 +27,9 @@ const type = (code) => sql(`select id from public.project_types where code='${co
 const SEAN = Number(sql("select id from public.users where email='sean@beacon.test'"));
 const MIKE = Number(sql("select id from public.users where email='mike@beacon.test'"));
 const company = Number(sql(`insert into public.companies (name) values (${lit(`${TAG} Capital Insurance`)}) returning id`));
+// One of the client's agents (a Client login kept to some projects, marked an agent).
+const AGENT = Number(sql(`insert into public.users (first_name, last_name, email, role, status, company_id, project_scope, client_agent)
+  values (${lit(TAG)}, 'Agent', ${lit(`ac.${Date.now()}.agent@beacon.test`)}, 'client', 'active', ${company}, 'only', true) returning id`));
 const APPT = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Appts`)}, ${company}, ${type("APPT")}, 1) returning id`));
 sql(`insert into public.project_assignments (project_id, ae_user_id) values (${APPT}, ${SEAN})`);
 const lead = Number(sql(`insert into public.leads (company_name, contact_name, email, project_id, assigned_user_id) values (${lit(`${TAG} Delta Door`)}, 'Robert Huff', 'robert@delta.test', ${APPT}, ${SEAN}) returning id`));
@@ -110,6 +113,19 @@ try {
   check("the users A to Z by name", aToZ(everyone), JSON.stringify(everyone));
   await admin.go(`/users?q=${encodeURIComponent("client@beacon.test")}`, 5000);
   check("a link searching for someone looks among everyone", (await names()).length >= 1, JSON.stringify(await names()));
+  // Sean, Dec 2026: "nothing comes up for them when I use the 'agent' filter … they come up under 'Client'".
+  const listed = async (role) => { await admin.go(`/users?role=${role}&q=${encodeURIComponent(TAG)}`, 5000); return names(); };
+  check("Role Agent: a client's agent", (await listed("agent")).some((n) => n.includes(TAG)), JSON.stringify(await names()));
+  check("…shown as Agent", (await roles()).every((r) => /^agent/i.test(r)), JSON.stringify(await roles()));
+  check("…and not under Client", !(await listed("client")).some((n) => n.includes(TAG)), JSON.stringify(await names()));
+  // The tiles: Accounts names every role, adding up to its figure; each chart a bar a role, not one an account.
+  await admin.go("/users?role=all", 5000);
+  const userTile = (label) => admin.ev(`(() => { const t = [...document.querySelectorAll('[data-panel]')].find((p) => p.querySelector('.stat-label')?.textContent.trim() === ${JSON.stringify(label)}); return t ? { value: t.querySelector('[data-tile-value]')?.textContent.trim(), note: t.querySelector('[data-tile-value]')?.nextElementSibling?.textContent.trim(), text: t.textContent } : null; })()`);
+  const accounts = await until(async () => { const t = await userTile("Accounts"); return t && Number(t.value) > 0 ? t : null; });
+  const parts = [...(accounts?.note ?? "").matchAll(/(\d+) (admins?|managers?|agents?|clients?)/g)].map((m) => Number(m[1]));
+  check("Accounts: admins, managers, agents and clients, adding up", parts.length === 4 && parts.reduce((a, b) => a + b, 0) === Number(accounts.value), JSON.stringify(accounts));
+  const activeTile = await userTile("Active");
+  check("…Active's chart: a bar a role", ["Admin", "Mgr", "Agent", "Client"].every((k) => activeTile?.text.includes(k)), JSON.stringify(activeTile));
   await admin.go(`/users?q=mike`, 5000);
   await admin.click("[data-user-link]", "Mike");
   await until(() => admin.ev(`!!document.querySelector('[role=dialog] input[name="start_date"]')`));
@@ -143,6 +159,7 @@ try {
     timezone_id = ${mikeBefore.timezone_id ?? "null"}, birth_date = ${mikeBefore.birth_date ? lit(mikeBefore.birth_date) : "null"}, start_date = ${mikeBefore.start_date ? lit(mikeBefore.start_date) : "null"} where id = ${MIKE}`);
   sql(`delete from public.leads where id = ${lead}`);
   sql(`delete from public.projects where id = ${APPT}`);
+  sql(`delete from public.users where id = ${AGENT}`);
   sql(`delete from public.companies where id = ${company}`);
 }
 finish("admin counts");

@@ -16,6 +16,16 @@ export const USER_ROLE_OPTIONS = Object.entries(ROLE_LABEL).map(([value, label])
 
 export const USER_STATUS_OPTIONS = Object.entries(USER_STATUS_LABEL).map(([value, label]) => ({ value, label }));
 
+/**
+ * One of a client's agents (Nov 2026): a Client login kept to some projects and marked an agent (client_agent;
+ * the user form's Agent). Listed, filtered and counted as an Agent, not a Client (Sean, Dec 2026: "they come up
+ * under 'Client'").
+ */
+export const isClientAgent = (u) => u?.role === "client" && u?.project_scope === "only" && u?.client_agent !== false;
+
+/** The role a person is shown and filtered under: a client's agent as an agent. */
+export const roleOf = (u) => (isClientAgent(u) ? "agent" : u?.role);
+
 function toUserView(u) {
   const name = fullName(u);
   return {
@@ -24,8 +34,8 @@ function toUserView(u) {
     email: u.email,
     initials: initialsOf(name),
     color: colorFor(name),
-    role: ROLE_LABEL[u.role] ?? u.role,
-    roleTone: u.role,
+    role: ROLE_LABEL[roleOf(u)] ?? u.role,
+    roleTone: roleOf(u),
     mfa: Boolean(u.mfa),
     last: u.last_login ? timeAgo(u.last_login) : "Never",
     status: USER_STATUS_LABEL[u.status] ?? "Disabled",
@@ -42,7 +52,7 @@ function toUserView(u) {
  */
 export async function listUsers(params) {
   const supabase = await createClient();
-  const { mfa: mfaFilter, ...filters } = params.filters ?? {};
+  const { mfa: mfaFilter, role, ...filters } = params.filters ?? {};
   // Without it the filter and every row's status would be wrong, not just missing.
   const { data: mfa, error: mfaError } = await supabase.rpc("mfa_status");
   if (mfaError) throw mfaError;
@@ -55,9 +65,13 @@ export async function listUsers(params) {
       .order("first_name").order("last_name").order("email").order("id");
     if (mfaFilter === "true") query = query.in("id", ids);
     else if (mfaFilter === "false" && ids.length) query = query.not("id", "in", `(${ids.join(",")})`);
+    // Agent: the staff role and a client's agents (a Client login, isClientAgent); Client: the rest of the clients.
+    if (role === "agent") query = query.or("role.eq.agent,and(role.eq.client,project_scope.eq.only,client_agent.is.true)");
+    else if (role === "client") query = query.eq("role", "client").or("project_scope.neq.only,client_agent.is.false");
+    else if (role) query = query.eq("role", role);
     return paged(query, p, {
       search: ["first_name", "last_name", "email"],
-      columns: { role: "role", status: "status" },
+      columns: { status: "status" },
     });
   }, { ...params, filters });
   const BASE = "*, company:companies!users_company_id_fkey(id, name)";
@@ -76,12 +90,12 @@ export async function listUsers(params) {
 export async function getUserStats() {
   const supabase = await createClient();
   const [{ data, error }, { data: mfa }] = await Promise.all([
-    supabase.from("users").select("id, role, status"),
+    supabase.from("users").select("id, role, status, project_scope, client_agent"),
     supabase.rpc("mfa_status"),
   ]);
   if (error) throw error;
   const enabled = new Set((mfa ?? []).filter((m) => m.enabled).map((m) => m.user_id));
-  return (data ?? []).map((u) => ({ ...u, mfa: enabled.has(u.id) }));
+  return (data ?? []).map((u) => ({ ...u, kind: roleOf(u), mfa: enabled.has(u.id) }));
 }
 
 /** Account managers with their workload. */

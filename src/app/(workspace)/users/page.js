@@ -48,18 +48,24 @@ export default async function UsersPage({ searchParams }) {
   const active = users.filter((u) => u.status === "active").length;
   const invited = users.filter((u) => u.status === "invited").length;
   const secured = users.filter((u) => u.mfa).length;
-  const byRole = {};
-  for (const u of users) byRole[u.role] = (byRole[u.role] || 0) + 1;
+  // Each tile's bars: its figure in each role, a client's agents as Agents (Sean, Dec 2026: a bar per account
+  // read "Active 0"; the Accounts note named only admins and managers, so 49 didn't add up).
+  const KINDS = [["admin", "Admin", "Admins"], ["manager", "Mgr", "Managers"], ["agent", "Agent", "Agents"], ["client", "Client", "Clients"]];
+  const byKind = (keep = () => true) => KINDS.map(([k]) => users.filter((u) => u.kind === k && keep(u)).length);
+  const count = byKind();
+  const roleBars = (keep) => ({ series: byKind(keep), seriesLabels: KINDS.map((k) => k[1]), seriesNames: KINDS.map((k) => k[2]) });
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
   const tiles = [
-    { label: "Accounts", value: String(users.length), note: `${byRole.admin ?? 0} admin · ${byRole.manager ?? 0} managers`,
-      icon: Users, accent: "var(--neon-cyan)", series: Object.values(byRole) },
+    { label: "Accounts", value: String(users.length),
+      note: [plural(count[0], "admin", "admins"), plural(count[1], "manager", "managers"), plural(count[2], "agent", "agents"), plural(count[3], "client", "clients")].join(" · "),
+      icon: Users, accent: "var(--neon-cyan)", ...roleBars() },
     { label: "Active", value: String(active), note: "can sign in",
-      icon: ShieldCheck, accent: "var(--neon-emerald)", series: users.map((u) => (u.status === "active" ? 1 : 0)) },
+      icon: ShieldCheck, accent: "var(--neon-emerald)", ...roleBars((u) => u.status === "active") },
     { label: "Pending Invites", value: String(invited), note: "awaiting first sign-in",
-      icon: Mail, accent: "var(--neon-amber)", series: users.map((u) => (u.status === "invited" ? 1 : 0)) },
+      icon: Mail, accent: "var(--neon-amber)", ...roleBars((u) => u.status === "invited") },
     { label: "Two-Factor On", value: String(secured), note: `${users.length - secured} still password-only`,
-      icon: KeyRound, accent: "var(--neon-violet)", series: users.map((u) => (u.mfa ? 1 : 0)) },
+      icon: KeyRound, accent: "var(--neon-violet)", ...roleBars((u) => u.mfa) },
   ];
 
   return (
@@ -106,8 +112,8 @@ export default async function UsersPage({ searchParams }) {
                     </div>
                   </TableCell>
                   <TableCell>
-                    {/* A client's agent (Nov 2026): a Client login kept to some projects. */}
-                    <ToneBadge tone={roleTone[u.roleTone] ?? "slate"}>{u.raw.role === "client" && u.raw.project_scope === "only" && u.raw.client_agent !== false ? "Agent" : u.role}</ToneBadge>
+                    {/* A client's agent (Nov 2026) reads Agent (roleOf); kept to some projects either way. */}
+                    <ToneBadge tone={roleTone[u.roleTone] ?? "slate"}>{u.role}</ToneBadge>
                     {/* A client login kept to some of its client's projects (Nov 2026). */}
                     {u.raw.role === "client" && u.raw.project_scope === "only" ? (
                       <div className="mt-1 text-xs text-muted-foreground" data-project-scope={u.id}>
