@@ -224,13 +224,47 @@ check("…any other result as written, in lower case", resultSpelling("X-Date-Le
   const row = (cells) => rowsToImport([Object.keys(cells), Object.values(cells)]).rows[0].lead;
   const fein = row({ Company: "A", NotesClient: "FEIN-382656524 12-27-24 MP NA" });
   check("FEIN-382656524 in NotesClient: the EIN, written 38-2656524", fein.ein === "38-2656524", fein.ein);
-  check("…the note kept as written", fein.client_note === "FEIN-382656524 12-27-24 MP NA");
+  const feinNotes = rowsToImport([["Company", "CALLRESULT_APPT", "NotesClient"], ["A", "Phone Appointment", "FEIN-382656524 12-27-24 MP NA"]]).rows[0].lead;
+  check("…the note kept as written", feinNotes.client_note === "FEIN-382656524 12-27-24 MP NA" && feinNotes.ein === "38-2656524");
   check("DOT-1192673 in NotesClient: the DOT number", row({ Company: "A", NotesClient: "DOT-1192673 FarmSupplies-Grain-Feed-Hay 09/19/2024 JB- Spoke with Jason" }).dot_number === "1192673");
   const both = row({ Company: "A", NotesDMC: "FEIN: 38-2656524, USDOT # 445566" });
   check("…in our own notes too, both, however written", both.ein === "38-2656524" && both.dot_number === "445566", JSON.stringify(both));
   check("…an EIN column wins over the note", row({ Company: "A", EIN: "12-3456789", NotesClient: "FEIN-382656524" }).ein === "12-3456789");
   const words = row({ Company: "A", NotesClient: "Spoke with Dottie about the DOTS program, REINSTATED 123456789" });
   check("…words that only start alike are not numbers", !words.ein && !words.dot_number, JSON.stringify(words));
+}
+
+// The XMOD written in the old system's notes (Sean, Dec 2026), into its own field.
+{
+  const lead = (note, extra = {}) => rowsToImport([["Company", "CALLRESULT_APPT", "NotesClient", ...Object.keys(extra)], ["A", "Appointment", note, ...Object.values(extra)]]).rows[0].lead;
+  check("MOD 0.98 10/29/2026 JB-vm: XMOD 0.98", lead("MOD 0.98 10/29/2026 JB-vm").xmod === 0.98, lead("MOD 0.98 10/29/2026 JB-vm").xmod);
+  check("…MOD 0.9810/29/2026 JB-vm, the date run on: still 0.98", lead("MOD 0.9810/29/2026 JB-vm").xmod === 0.98, lead("MOD 0.9810/29/2026 JB-vm").xmod);
+  check("…MOD 1.12 after other words, XMOD: .85", lead("Spoke w/ Jim, MOD 1.12 renewal 3/1").xmod === 1.12 && lead("XMOD: .85 per agent").xmod === 0.85);
+  check("…an XMOD column wins over the note", lead("MOD 0.98 10/29/2026", { XMOD: "1.05" }).xmod === 1.05);
+  check("…words that only look like it are not", lead("Model 3.50 truck; MODERN 1.20 Inc; COMMOD 0.90").xmod === undefined, lead("Model 3.50 truck; MODERN 1.20 Inc; COMMOD 0.90").xmod);
+}
+
+// The clean-up Sean did by hand on each old-system export (Dec 2026), done on import.
+{
+  const H = ["Company", "CALLRESULT_APPT", "APPT_REP", "AppointmentDate", "AppointmentTime", "NotesDMC", "NotesClient", "QA_DATE_APPT"];
+  const one = (cells) => rowsToImport([H, cells]).rows[0];
+  const invalid = one(["A", "-$Appointment", "Jen Bell", "07/14/2026", "10:00 AM", "", "Client asked for a quote", ""]);
+  check("-$Appointment: its appointment date is the day it was set", invalid.lead.qa_date_appt === "2026-07-14" && invalid.history?.set_at === "2026-07-14", JSON.stringify(invalid.lead.qa_date_appt));
+  check("…kept: its rep, appointment and the client's notes", invalid.history?.set_by === "Jen Bell" && invalid.appointment?.appt_date === "2026-07-14" && invalid.lead.client_note === "Client asked for a quote");
+  const setDate = one(["A", "-$Appointment", "", "07/14/2026", "", "", "", "07/01/2026"]);
+  check("…a set date already there is kept", setDate.lead.qa_date_appt === "2026-07-01");
+  const booked = one(["A", "Appt From X-Date", "Jen Bell", "08/02/2026", "9:00 AM", "Ours", "Theirs", "07/20/2026"]);
+  check("an appointment (Appt From X-Date): as it was", booked.history?.set_by === "Jen Bell" && booked.lead.qa_date_appt === "2026-07-20" && booked.appointment?.appt_date === "2026-08-02"
+    && booked.lead.client_note === "Theirs" && booked.notes?.internal_notes === "Ours", JSON.stringify(booked));
+  check("…Phone Appointment too", one(["A", "Phone Appointment", "Jen Bell", "08/02/2026", "", "", "Theirs", "07/20/2026"]).appointment?.appt_date === "2026-08-02");
+  const called = one(["A", "XD-Call 3", "Jen Bell", "08/02/2026", "9:00 AM", "Ours", "Call me again next year", "07/14/2026"]);
+  check("not an appointment any more: no rep, no set date, no appointment", !called.history?.set_by && !called.history?.set_at && !called.lead.qa_date_appt && called.appointment === null, JSON.stringify(called));
+  check("…its NotesClient moved into NotesDMC, after what was there", !called.lead.client_note && called.notes?.internal_notes === "Ours\nCall me again next year", JSON.stringify(called.notes));
+  const blank = one(["A", "", "", "", "", "", "FEIN-382656524 MOD 0.98 10/29/2026", ""]);
+  check("…no call result: the notes ours, the FEIN and XMOD still read from them", !blank.lead.client_note && blank.notes?.internal_notes === "FEIN-382656524 MOD 0.98 10/29/2026"
+    && blank.lead.ein === "38-2656524" && blank.lead.xmod === 0.98, JSON.stringify(blank));
+  const ours = rowsToImport([["Company", "Call Result Appt", "Appointment Date", "Notes", "Internal Notes"], ["A", "Lead-No Contact", "08/02/2026", "Theirs", "Ours"]]).rows[0];
+  check("a file of ours (Notes, Internal Notes): left as it is", ours.lead.client_note === "Theirs" && ours.notes?.internal_notes === "Ours" && ours.appointment?.appt_date === "2026-08-02", JSON.stringify(ours));
 }
 
 console.log(failures ? `\n${failures} test(s) failed.\n` : "\nAll CSV tests passed.\n");

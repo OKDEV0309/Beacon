@@ -701,6 +701,50 @@ export function numbersInNotes(lead, texts) {
       const m = /(?:^|[^A-Za-z])(?:US\s*)?DOT\s*(?:#|No\.?|Number)?\s*[-:#]?\s*(\d{1,10})(?!\d)/i.exec(t);
       if (m) lead.dot_number = m[1];
     }
+    // The XMOD (Sean, Dec 2026: "MOD 0.98 10/29/2026 JB-vm", or "MOD 0.9810/29/2026 JB-vm" with the date run on): never
+    // more than #.##, so the two places after the point are the XMOD and what follows is the date.
+    if (lead.xmod == null || lead.xmod === "") {
+      const m = /(?:^|[^A-Za-z])(?:[XE]-?)?MOD\s*[-:#=]?\s*(\d?\.\d{1,2})/i.exec(t);
+      if (m && parseXmod(m[1]) !== null) lead.xmod = m[1];
+    }
+  }
+}
+
+// An appointment call result, the old system's or ours (call_results' names and old names whose effect is an
+// appointment, booked or invalid): "Appt From X-Date", "Phone Appointment", "-$Appointment", "Appointment-Phone"…
+const APPT_RESULTS = new Set([
+  "appointment", "appointment-phone", "appointment-invalid", "appointment invalid",
+  "appt from x-date", "phone appointment", "survey appointment",
+  "-$appointment", "-$appt from x-date", "-$phone appointment", "-$survey appointment",
+]);
+const isApptResult = (text) => APPT_RESULTS.has(resultSpelling(text));
+const isInvalidAppt = (text) => /^-\$|^appointment[- ]invalid$/.test(resultSpelling(text));
+// The old system's own headings (NotesClient, NotesDMC, QA_DATE_APPT): a file from it, not one of ours.
+const OLD_SYSTEM_HEADINGS = new Set(["notesclient", "notesdmc", "qadateappt"]);
+
+/**
+ * The clean-up Sean did by hand on each old-system export (Dec 2026, "so I can just do less clean up"), done on import:
+ *
+ *   - "-$Appointment" (an appointment the old system marked invalid, which took its set date away): its
+ *     appointment date as the day it was set (QA_DATE_APPT), when that is empty
+ *   - any row whose CALLRESULT_APPT isn't an appointment (an appointment set, then called again: "call me again next
+ *     year"): no appointment rep (APPT_REP), no set date (QA_DATE_APPT), no appointment date and time; and its
+ *     NotesClient moved to NotesDMC, our own notes, so the client doesn't see what was said on the calls
+ */
+export function oldSystemCleanup({ lead, notes, appointment, history, update }) {
+  const said = lead.call_result_appt;
+  if (isApptResult(said)) {
+    if (isInvalidAppt(said) && !lead.qa_date_appt && appointment.appt_date) lead.qa_date_appt = appointment.appt_date;
+    return;
+  }
+  delete history.set_by;
+  delete history.set_at;
+  delete lead.qa_date_appt;
+  for (const k of Object.keys(appointment)) delete appointment[k];
+  for (const k of Object.keys(update)) delete update[k];
+  if (lead.client_note) {
+    notes.internal_notes = notes.internal_notes ? `${notes.internal_notes}\n${lead.client_note}` : lead.client_note;
+    delete lead.client_note;
   }
 }
 
@@ -708,6 +752,7 @@ export function rowsToImport(csvRows, aliases = {}) {
   if (csvRows.length < 2) return { rows: [], errors: 0, headers: [] };
 
   const resolved = mapAllHeaders(csvRows[0], aliases);
+  const oldSystem = csvRows[0].some((h) => OLD_SYSTEM_HEADINGS.has(norm(h)));
   const rows = [];
   let errors = 0;
 
@@ -768,6 +813,7 @@ export function rowsToImport(csvRows, aliases = {}) {
     // 12-27-24 MP NA", "DOT-1192673 FarmSupplies-Grain-Feed-Hay 09/19/2024 JB- Spoke with Jason"): taken into their own
     // fields when the list has no column for them. The note stays as it was written.
     numbersInNotes(lead, [lead.client_note, notes.client_note, notes.internal_notes]);
+    if (oldSystem) oldSystemCleanup({ lead, notes, appointment, history, update });
 
     // First and last names in their own columns: one name (a Contact column, when there is one, wins).
     const person = (who) => [parts[`${who}.first`], parts[`${who}.last`]].filter(Boolean).join(" ") || null;
