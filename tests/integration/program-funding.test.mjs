@@ -102,6 +102,28 @@ try {
   sql(`select public.bill_project_months(${lit(today)}::date)`);
   check("…made once", (await rows(admin, "project_payments", "project_id", M)).length === 1);
 
+  // Sean, Dec 2026 (Rural-Munson Agency): a lead marked invalid after its bill was made left the bill as it was.
+  const amountOf = () => sql(`select amount || '|' || leads from public.project_payments where project_id = ${M} and kind = 'monthly'`);
+  sql(`update public.leads set call_result_dbdv = 'Lead-Invalid' where project_id = ${M} and company_name = ${lit(`${TAG} lead 2`)}`);
+  check("a lead marked invalid after the bill: the bill as made until it's looked at", amountOf() === "30.00|2", amountOf());
+  check("…another manager recounts nothing of it", (await mike.sb.rpc("refresh_my_bills", { p_project: M })).data === 0 && amountOf() === "30.00|2");
+  check("…its Sales Rep's Payments Due recounts it: one lead, $15", (await sean.sb.rpc("refresh_my_bills", { p_project: null })).data >= 1 && amountOf() === "15.00|1", amountOf());
+  sql(`update public.leads set call_result_dbdv = 'Lead-Invalid' where project_id = ${M} and company_name = ${lit(`${TAG} lead 1`)}`);
+  check("…every lead invalid: $0", (await admin.sb.rpc("refresh_my_bills", { p_project: M })).data === 1 && amountOf() === "0.00|0", amountOf());
+  const billId = sql(`select id from public.project_payments where project_id = ${M} and kind = 'monthly'`);
+  sql(`update public.project_payments set due_date = ${lit(plus(2))}, rep_reminded_at = null where id = ${billId}`);
+  sql(`select public.send_payment_reminders(${lit(today)}::date)`);
+  check("…no reminder for a bill that comes to $0", sql(`select rep_reminded_at is null from public.project_payments where id = ${billId}`) === "t");
+  sql(`update public.leads set call_result_dbdv = null where project_id = ${M} and company_name in (${lit(`${TAG} lead 1`)}, ${lit(`${TAG} lead 2`)})`);
+  sql(`select public.recount_monthly_bills(array[${M}]::bigint[])`);
+  check("…cleared again: back to $30", amountOf() === "30.00|2", amountOf());
+  sql(`update public.project_payments set paid_at = now() where id = ${billId}`);
+  sql(`update public.leads set call_result_dbdv = 'Lead-Invalid' where project_id = ${M} and company_name = ${lit(`${TAG} lead 1`)}`);
+  sql(`select public.recount_monthly_bills(null)`);
+  check("…a paid bill is kept as it was paid", amountOf() === "30.00|2", amountOf());
+  sql(`update public.leads set call_result_dbdv = null where project_id = ${M} and company_name = ${lit(`${TAG} lead 1`)}`);
+  sql(`update public.project_payments set paid_at = null, rep_reminded_at = null, due_date = ${lit(plus(40))} where id = ${billId}`);
+
   section("A reminder to the client only when it takes them");
   const reminder = async (who) => (await who.sb.rpc("payment_reminder", { p_payment: second })).data;
   check("reminders off: said so", (await reminder(sean))?.on === false);

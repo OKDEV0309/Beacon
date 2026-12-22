@@ -11,6 +11,16 @@ const payment = (r) => ({
 });
 
 /**
+ * Unpaid bills for what was produced, recounted as their listing counts them (Sean, Dec 2026: an appointment marked
+ * invalid after its bill was made left the bill at $70 when its listing said $0). A project's, or every one the
+ * signed-in person sees. Before its migration (20270604100000), nothing: the bills as they are.
+ */
+async function refreshBills(supabase, projectId = null) {
+  const { error } = await supabase.rpc("refresh_my_bills", { p_project: projectId });
+  if (error && error.code !== "PGRST202") console.error("[funding] bills recount", error.message);
+}
+
+/**
  * A project's plan (null when none is set), its payments by due date, and its client's reminders
  * switch. Null for someone who can't see them: an administrator who is another client's Sales Rep
  * (client, Nov 2026: funding at the Sales Rep's level).
@@ -19,6 +29,7 @@ export async function getProjectFunding(projectId) {
   const supabase = await createClient();
   const { data: sees } = await supabase.rpc("sees_project_funding", { p_project: projectId });
   if (sees !== true) return null;
+  await refreshBills(supabase, projectId);
   const [{ data: plan }, { data: rows, error }, { data: project }] = await Promise.all([
     supabase.from("project_funding").select("*").eq("project_id", projectId).maybeSingle(),
     supabase.from("project_payments").select("*").eq("project_id", projectId).order("due_date", { ascending: true, nullsFirst: false }).order("seq"),
@@ -37,6 +48,7 @@ export async function getProjectFunding(projectId) {
  */
 export async function getPaymentsDue(today) {
   const supabase = await createClient();
+  await refreshBills(supabase);
   const { data, error } = await supabase.rpc("payments_due_rows", { p_today: today });
   if (error) throw error;
   return (data ?? []).map((r) => ({

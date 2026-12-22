@@ -115,7 +115,7 @@ export default function PaymentDetail({ payment: p }) {
               <Row label="Charged" value={usd(gross - credit)} strong />
               {Math.abs(gross - credit - Number(p.amount)) >= 0.01 && p.kind !== "accruing" ? (
                 <p className="text-xs text-amber-600 dark:text-amber-400" data-items-changed>
-                  The bill was {usd(p.amount)} when it was made; leads or appointments marked or cleared since change what this period comes to now.
+                  {p.paidAt ? `It was paid at ${usd(p.amount)}` : `The bill was ${usd(p.amount)} when this page opened`}; leads or appointments marked or cleared since change what this period comes to now.
                 </p>
               ) : null}
             </div>
