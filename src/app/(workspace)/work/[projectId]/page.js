@@ -8,7 +8,8 @@ import FilterTable from "@/components/shared/filter-table";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { TableCell, TableRow } from "@/components/ui/table";
-import { getWorkProject, getWorkProjectRates, getCallList, getCallListFilter, getCallListOptions, getFollowUps, getProjectReps } from "@/features/work/queries";
+import { getWorkProject, getWorkProjectRates, getCallList, getCallListFilter, getCallListOptions, getFollowUps, getLastWorked, getProjectReps } from "@/features/work/queries";
+import LastWorked from "@/features/work/components/last-worked";
 import { specialPayLabel, usd } from "@/lib/pay";
 import CallListFilters from "@/features/work/components/call-list-filters";
 import { criteriaCount } from "@/lib/call-list-filter";
@@ -50,7 +51,7 @@ export default async function CallListPage({ params, searchParams }) {
   const perPage = sp?.per ? list.perPage : 50;
 
   const criteriaP = getCallListFilter(projectId);
-  const [{ rows, total }, followUps, criteria, options, everyoneOrNull, reps, bestTimes] = await Promise.all([
+  const [{ rows, total }, followUps, criteria, options, everyoneOrNull, reps, bestTimes, lastWorked] = await Promise.all([
     getCallList(projectId, { page: list.page, perPage, q: list.q, rep: repId }),
     mine ? getFollowUps({ projectId }) : [],
     criteriaP,
@@ -63,6 +64,8 @@ export default async function CallListPage({ params, searchParams }) {
     canLookAtOthers ? getProjectReps(projectId) : [],
     // Best Times to Call (Darcy, Nov 2026): a manager's (and an administrator's) on the projects they work; null before its migration.
     canLookAtOthers ? getBusinessToday().then((today) => getProjectBestTimes(project.id, today)).catch(() => null) : null,
+    // The last day this list was worked, and what was done (Sean, Dec 2026); the rep's being looked at.
+    getLastWorked(project.id, repId).catch((err) => { console.error("[work] last worked:", err?.message ?? err); return null; }),
   ]);
   const everyone = everyoneOrNull ?? { total };
   const filtered = criteriaCount(criteria) > 0;
@@ -154,6 +157,9 @@ export default async function CallListPage({ params, searchParams }) {
         ) : null}
 
         {bestTimes ? <ProjectBestTimes projectId={project.id} data={bestTimes} /> : null}
+
+        {lastWorked ? <LastWorked data={lastWorked} sheet={sheet}
+          who={mine ? null : (reps.find((r) => r.id === repId)?.name.split(" ")[0] ?? "They")} /> : null}
 
         <CallListFilters key={repId ?? "mine"} projectId={project.id} rep={repId} criteria={criteria} options={options} matching={total} all={everyone.total} />
 

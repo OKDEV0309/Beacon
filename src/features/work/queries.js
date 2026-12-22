@@ -192,6 +192,41 @@ export async function getNextOnList(projectId, except = []) {
 }
 
 /**
+ * The last day someone worked a project (Sean, Dec 2026, for Jen: My Projects says "4 days ago"; what was done
+ * then? "How many calls … under the names that she called, she could click on them"): the calls they logged on it
+ * that day (the business's), first to last. The same calls Last worked counts (call_records, work_projects()).
+ * { day, today, first, last, calls: [{ id, at, time, leadId, company, contact, result }] }, or null when never.
+ */
+export async function getLastWorked(projectId, userId) {
+  if (!userId) return null;
+  const supabase = await createClient();
+  const { data: latest, error } = await supabase.from("call_records").select("call_date")
+    .eq("project_id", projectId).eq("user_id", userId).order("call_date", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  if (!latest) return null;
+  const tz = await getBusinessTimeZone();
+  const day = todayIn(tz, new Date(latest.call_date));
+  // That day, wherever the business is: the 30 hours before its last call hold all of it.
+  const since = new Date(new Date(latest.call_date).getTime() - 30 * 3600 * 1000).toISOString();
+  const { data, error: callsError } = await supabase.from("call_records")
+    .select("id, call_date, call_result, lead_id, result:call_results(name), lead:leads(company_name, contact_name)")
+    .eq("project_id", projectId).eq("user_id", userId).gte("call_date", since).lte("call_date", latest.call_date)
+    .order("call_date").order("id").limit(1000);
+  if (callsError) throw callsError;
+  const clock = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+  const calls = (data ?? []).filter((c) => todayIn(tz, new Date(c.call_date)) === day).map((c) => ({
+    id: c.id,
+    at: c.call_date,
+    time: clock.format(new Date(c.call_date)).replace(/\s/g, " "),
+    leadId: c.lead_id,
+    company: c.lead?.company_name ?? "—",
+    contact: c.lead?.contact_name ?? "",
+    result: c.result?.name ?? c.call_result ?? "—",
+  }));
+  return { day, today: todayIn(tz), first: calls[0]?.time ?? null, last: calls.at(-1)?.time ?? null, calls };
+}
+
+/**
  * Appointments the signed-in person set that still need confirming. Only
  * upcoming ones: a meeting that has already happened has nothing to confirm.
  * (From yesterday, so a US evening is not cut off by the server's UTC date.)
