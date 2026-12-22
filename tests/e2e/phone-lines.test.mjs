@@ -62,6 +62,7 @@ const lead = Number(sql(`insert into public.leads (company_name, project_id, sta
 const feeder = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, phone, appt_project_id) values (${lit(`${TAG} DBDev`)}, ${company},
   (select id from public.project_types where code = 'DBDV'), 1, '(920) 555-0100', ${project}) returning id`));
 const feederLead = Number(sql(`insert into public.leads (company_name, project_id, phone) values (${lit(`${TAG} Feeder Lead`)}, ${feeder}, '715-555-7778') returning id`));
+const workedLeads = [];
 const greetingPath = `${RACHEL}/${Date.now()}.wav`;
 
 try {
@@ -198,6 +199,21 @@ try {
   const stranger = await twilio("", { CallSid: CALL(), From: "+19205550000", To: LOCAL });
   check("…a number nobody called: the managers' greeting", /<Gather[^>]*step=ext/.test(stranger.text), stranger.text);
 
+  // Sean, Dec 2026: a voicemail goes to the manager who last worked the caller's lead when nobody called that number out.
+  section("A caller on a lead: the manager who last worked it");
+  const worked = Number(sql(`insert into public.leads (company_name, project_id, phone) values (${lit(`${TAG} Worked Lead`)}, ${project}, '1 (920) 555-0188') returning id`));
+  workedLeads.push(worked);
+  sql(`insert into public.call_records (lead_id, project_id, user_id, call_date) values (${worked}, ${project}, ${SEAN}, now() - interval '2 days'), (${worked}, ${project}, ${MIKE}, now() - interval '1 day')`);
+  const onLocal = await twilio("", { CallSid: CALL(), From: "+19205550188", To: LOCAL });
+  check("called back on a local line: the manager who last worked the lead (not there: their voicemail)", /<Record[^>]*box=user-3/.test(onLocal.text) && !onLocal.text.includes("step=ext"), onLocal.text);
+  const onManagers = await twilio("?step=ext", { CallSid: CALL(), From: "+19205550188", To: ATTENDANT, Digits: "" });
+  check("…the managers' line, no extension dialed: the same manager, not the general voicemail", /<Record[^>]*box=user-3/.test(onManagers.text), onManagers.text);
+  const wrongTwice = await twilio("?step=ext&try=2", { CallSid: CALL(), From: "+19205550188", To: ATTENDANT, Digits: "9999" });
+  check("…a wrong extension twice: the same manager", /<Record[^>]*box=user-3/.test(wrongTwice.text), wrongTwice.text);
+  sql(`insert into public.phone_calls (call_sid, user_id, direction, number, status, started_at) values ('${CALL()}', ${SEAN}, 'out', '+19205550188', 'completed', now())`);
+  const calledOut = await twilio("", { CallSid: CALL(), From: "+19205550188", To: LOCAL });
+  check("…a manager who called that number out comes first", calledOut.text.includes(">lh_2</Client>") && calledOut.text.includes("box=user-2"), calledOut.text);
+
   section("Who may play a voicemail");
   const browser = await launchBrowser();
   try {
@@ -259,6 +275,7 @@ try {
     const saved = await until(() => { const v = sql(`select ring_cell || ' ' || coalesce(cell_number, '') from public.users where id = ${MIKE}`); return v.startsWith("true") ? v : null; });
     check("My Profile: Ring my cell on, with their number", saved === "true +14145550124", saved);
     check("…the switch says on", await until(() => mike.ev(`document.querySelector('[data-ring-my-cell]')?.dataset.ringMyCell === "on"`)));
+    await until(() => mike.ev(`!document.querySelector('[data-ring-cell-switch]').disabled`)); // the first save done
     await mike.click("[data-ring-cell-switch]");
     const offAgain = await until(() => { const v = sql(`select ring_cell::text from public.users where id = ${MIKE}`); return v === "false" ? v : null; });
     check("…and off again", offAgain === "false", offAgain);
@@ -271,7 +288,7 @@ try {
       sql(`delete from public.phone_voicemail_access where recording_sid = '${r}'`);
       sql(`delete from public.notifications where body like ${lit(`%${r}%`)}`);
     }
-    sql(`delete from public.phone_calls where number in ('+17155557777', '+14145550001', '+14145550002', '+14145550003', '+19205550000', '+14145559999', '+17155557778') or call_sid in (select call_sid from public.phone_calls where number like 'client:%' and started_at > now() - interval '15 minutes')`);
+    sql(`delete from public.phone_calls where number in ('+17155557777', '+14145550001', '+14145550002', '+14145550003', '+19205550000', '+14145559999', '+17155557778', '+19205550188') or call_sid in (select call_sid from public.phone_calls where number like 'client:%' and started_at > now() - interval '15 minutes')`);
     sql(`delete from public.phone_lines where number in ('${ATTENDANT}', '${MAIN}', '${LOCAL}', '${SIGNATURE}')`);
     for (const u of JSON.parse(exts)) {
       sql(`update public.users set phone_ext = ${u.ext ? lit(u.ext) : "null"}, voicemail_greeting = ${u.g ? lit(u.g) : "null"},
@@ -282,7 +299,8 @@ try {
     else sql(`delete from public.app_settings where key = 'phone'`);
     sql(`delete from public.phone_presence where user_id in (${SEAN}, ${MIKE}, ${RACHEL})`);
     await fetch(`${SUPABASE_URL}/storage/v1/object/voicemail-greetings/${greetingPath}`, { method: "DELETE", headers: { authorization: `Bearer ${SERVICE_ROLE_KEY}` } }).catch(() => {});
-    sql(`delete from public.leads where id in (${lead}, ${feederLead})`);
+    if (workedLeads.length) sql(`delete from public.call_records where lead_id in (${workedLeads.join(", ")})`);
+    sql(`delete from public.leads where id in (${[lead, feederLead, ...workedLeads].join(", ")})`);
     sql(`delete from public.projects where id = ${feeder}`);
     sql(`delete from public.projects where id = ${project}`);
     sql(`delete from public.companies where id = ${company}`);

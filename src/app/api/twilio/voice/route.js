@@ -7,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { startCallTranscript } from "@/lib/server/call-transcripts";
 import { fullName } from "@/lib/format";
 import { DEFAULT_VOICEMAIL_GREETING, VOICE, boxParam, directoryMatches, extensionDigits, parseBox } from "@/lib/phone-lines";
-import { boxPeople, callerIdFor, cellsOf, greetingFor, lastCaller, lineById, lineOf, linePeople, lineSettings, staffByExtension } from "@/lib/server/phone-lines";
+import { boxPeople, callerIdFor, cellsOf, greetingFor, lineById, lineOf, linePeople, lineSettings, managerFor, staffByExtension } from "@/lib/server/phone-lines";
 
 export const dynamic = "force-dynamic";
 
@@ -197,13 +197,18 @@ export async function POST(request) {
       if (here.searchParams.get("try") !== "2") return attendant(on, "Sorry, no one has that extension or name.");
       return missed(box);
     }
-    // Any other managers' line: an extension dialed, that manager rings, then their voicemail. None: the general
-    // voicemail. A wrong one: once more.
-    if (!digits || step === "pick") return missed({ kind: "general", id: null });
+    // Any other managers' line: an extension dialed, that manager rings, then their voicemail. None: the caller's
+    // manager (managerFor: who last called them, or last worked their lead) rings, then their voicemail; no match, the
+    // general voicemail (Sean, Dec 2026). A wrong one: once more.
+    const theirs = async () => {
+      const mine = await managerFor(admin, params.From);
+      return mine ? ringThem([mine], { kind: "user", id: mine }, RING_SECONDS, { via: on?.id }) : missed({ kind: "general", id: null });
+    };
+    if (!digits || step === "pick") return theirs();
     const who = await staffByExtension(admin, digits);
     if (who) return ringThem([who], { kind: "user", id: who }, EXTENSION_RING_SECONDS, { via: on?.id });
     if (here.searchParams.get("try") !== "2") return attendant(on, "Sorry, that extension is not in service.");
-    return missed({ kind: "general", id: null });
+    return theirs();
   }
 
   // A call from a browser: someone with the phone, still allowed it, to a number Lighthouse may call.
@@ -229,12 +234,13 @@ export async function POST(request) {
   }
 
   // A call to one of the lines (Sean, Nov 2026): the managers' line answers with its greeting; a line for chosen
-  // people rings them; a local caller ID called back rings the manager who last called that number (else the greeting).
+  // people rings them; a local caller ID called back rings the caller's manager (managerFor: who last called that number,
+  // else who last worked the lead it's on; Sean, Dec 2026), else the greeting.
   const line = await lineOf(admin, params.To);
   if (line?.kind === "attendant") return attendant(line);
   if (line?.kind === "main") return ringThem(line.ring_user_ids ?? [], { kind: "line", id: line.id }, RING_SECONDS, { via: line.id });
   if (line?.kind === "local") {
-    const last = await lastCaller(admin, params.From);
+    const last = await managerFor(admin, params.From);
     return last ? ringThem([last], { kind: "user", id: last }, RING_SECONDS, { via: line.id }) : attendant(null);
   }
 

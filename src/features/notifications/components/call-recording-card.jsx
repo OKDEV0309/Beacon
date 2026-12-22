@@ -25,7 +25,7 @@ export default function CallRecordingCard({ voicemail: v, at, leadHref = null })
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-2 text-sm">
           <Icon className={cn("size-4", recorded ? "text-rose-500" : "text-primary")} aria-hidden />
-          <span className="font-semibold">{recorded ? "Call recording" : "Voicemail"}</span>
+          <span className="font-semibold">{recorded ? "Call recording" : v.general ? "General voicemail" : "Voicemail"}</span>
           {v.seconds ? <span className="text-muted-foreground">· {callClock(v.seconds * 1000)}</span> : null}
           <span className="text-muted-foreground">· {recorded ? "Recorded" : "Left"}</span>
         </div>

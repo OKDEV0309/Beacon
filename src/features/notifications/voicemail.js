@@ -1,5 +1,6 @@
 // A voicemail left on the phone's Twilio number, as its notification carries it (Nov 2026): the title
-// "Voicemail from (602) 555-0144", and a body of lines (app/api/twilio/voice, tellOfVoicemail):
+// "Voicemail from (602) 555-0144" ("General voicemail from …" for the general box), and a body of lines
+// (app/api/twilio/voice, tellOfVoicemail):
 //   the lead's name and contact, when the number is a lead's
 //   "0:42 long"
 //   "Listen: https://…/api/phone/recordings/RE…"
@@ -11,9 +12,17 @@
 // and a body of the lead's line, the length and the Listen line.
 const RECORDED = /^Recorded call with (.+)$/;
 
-/** The voicemail in a notification, or null when it is not one: { from, recordingSid, seconds, lead, transcript }. */
+// The general box's too (Sean, Dec 2026: read as a plain notice, its Listen link went to the webhook's own address,
+// beacon-rosy, where nobody is signed in, instead of playing here).
+const VOICEMAIL = /^(General )?Voicemail from (.+)$/i;
+
+/**
+ * The voicemail in a notification, or null when it is not one: { from, recordingSid, seconds, lead, transcript,
+ * general } (`general`: left in the general voicemail).
+ */
 export function voicemailOf(n) {
-  return heard(n, /^Voicemail from (.+)$/);
+  const v = heard(n, VOICEMAIL);
+  return v ? { ...v, general: Boolean(VOICEMAIL.exec(String(n.title))[1]) } : null;
 }
 
 /** A recorded call in a notification, or null: { from (the other number), recordingSid, seconds, lead }. */
@@ -32,7 +41,7 @@ export function recordingOf(n) {
 function heard(n, titled) {
   const title = String(n?.title ?? "");
   const body = String(n?.body ?? "");
-  const from = titled.exec(title)?.[1];
+  const from = titled.exec(title)?.at(-1); // the last group: the number
   const recordingSid = /\/api\/phone\/recordings\/(RE[0-9a-f]{32})\b/i.exec(body)?.[1];
   if (!from || !recordingSid) return null;
   const lines = body.split("\n");
@@ -60,6 +69,6 @@ export function notificationText(n) {
   }
   return {
     title: `You missed a call from ${v.from}`,
-    body: ["Left a voicemail", length, v.lead].filter(Boolean).join(" · "),
+    body: [v.general ? "Left a general voicemail" : "Left a voicemail", length, v.lead].filter(Boolean).join(" · "),
   };
 }

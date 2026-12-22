@@ -96,6 +96,32 @@ export async function lastCaller(db, from) {
 }
 
 /**
+ * The manager a caller belongs to, still on the phone (active, one who calls), or null (Sean, Dec 2026: "go to the
+ * last manager that called the business"; the general voicemail when it can't be matched up): whoever last called
+ * this number from Lighthouse; else, when it is a lead's number (any of them: the prospect calling back from another
+ * phone than the one dialed), whoever last logged a call on that lead.
+ */
+export async function managerFor(db, from) {
+  if (!db) return null;
+  const active = async (id) => {
+    if (!id) return null;
+    const { data } = await db.from("users").select("id").eq("id", id).in("role", CALLS_ROLES).eq("status", "active").is("deleted_at", null).maybeSingle();
+    return data?.id ?? null;
+  };
+  const caller = await active(await lastCaller(db, from));
+  if (caller) return caller;
+  const digits = e164(from)?.slice(2);
+  if (!digits) return null;
+  const { data: leads } = await db.from("leads").select("id").is("deleted_at", null).ilike("search_text", `%${digits}%`).limit(25);
+  const ids = (leads ?? []).map((l) => l.id);
+  if (!ids.length) return null;
+  const { data: worked } = await db.from("call_records").select("user_id, user:users!call_records_user_id_fkey!inner(role, status, deleted_at)")
+    .in("lead_id", ids).in("user.role", CALLS_ROLES).eq("user.status", "active").is("user.deleted_at", null)
+    .order("call_date", { ascending: false }).limit(1).maybeSingle();
+  return worked?.user_id ?? null;
+}
+
+/**
  * A box's greeting, as TwiML: a manager's own recording (played through a link good for ten minutes), else their
  * words or the usual ones in the AI voice; any other box, `fallback`.
  */

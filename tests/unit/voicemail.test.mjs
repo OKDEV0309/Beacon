@@ -26,6 +26,16 @@ check("it reads as the call missed, without the recording's address", shown.titl
 check("…naming the lead when it is one's", notificationText({ title: "Voicemail from (480) 555-0101", body: `Delta Door · Dana Reyes\n1:15 long\n${listen}` }).body === "Left a voicemail · 1:15 · Delta Door · Dana Reyes");
 check("any other notification reads as it is", JSON.stringify(notificationText({ title: "New lead", body: "Delta Door" })) === JSON.stringify({ title: "New lead", body: "Delta Door" }));
 
+// The general voicemail's (Sean, Dec 2026: shown as a plain notice, its link went to beacon-rosy's sign-in).
+const general = { title: "General voicemail from +1 (920) 555-0142", body: `Delta Door · Dana Reyes\n0:29 long\n${listen}` };
+const g = voicemailOf(general);
+check("a general voicemail is a voicemail too: who, the recording, how long, the lead, which box",
+  g?.from === "+1 (920) 555-0142" && g.recordingSid === SID && g.seconds === 29 && g.lead === "Delta Door · Dana Reyes" && g.general === true && plain.general === false, JSON.stringify(g));
+const gShown = notificationText(general);
+check("…read as the call missed, saying it was the general voicemail, without the link",
+  gShown.title === "You missed a call from +1 (920) 555-0142" && gShown.body === "Left a general voicemail · 0:29 · Delta Door · Dana Reyes", JSON.stringify(gShown));
+check("…and not taken for a recorded call", recordingOf(general)?.kind === "voicemail" && callRecordingOf(general) === null);
+
 // A call recorded with the phone's Record button (Nov 2026), told to whoever recorded it.
 const rec = { title: "Recorded call with (510) 831-0107", body: `Delta Door · Dana Reyes\n0:42 long\n${listen}` };
 const r = callRecordingOf(rec);
