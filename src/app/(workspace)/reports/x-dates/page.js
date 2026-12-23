@@ -11,7 +11,7 @@ import { getProjectedConversion } from "@/features/projects/queries";
 import { getPipelineManagers, getPipelineReport, getXdateMonthLeadsFiltered, getXdatesFiltered, MONTHS, XDATE_BUCKETS } from "@/features/reports/queries";
 import PipelineReport from "@/features/reports/components/pipeline-report";
 import XdateFilterBar from "@/features/reports/components/xdate-filter-bar";
-import { getSalesReps } from "@/features/users/queries";
+import { getRepFilterOptions } from "@/features/users/queries";
 import { filterParams, pipelineMonths, readXdateFilters } from "@/lib/pipeline";
 import { campaignProjects, readCampaign } from "@/features/campaign-types/filter";
 import CampaignPicker from "@/features/campaign-types/components/campaign-picker";
@@ -78,7 +78,7 @@ export default async function XdatesReport({ searchParams }) {
     month === null ? null : getXdateMonthLeadsFiltered({ month, bucket, filters: shown, page: list.page, perPage: list.perPage }),
     todayP,
     getBusinessTimeZone(),
-    isClient ? [] : getSalesReps(),
+    isClient ? [] : getRepFilterOptions(),
     isClient ? [] : getPipelineManagers(),
     // The Pipeline Report (Sean, Oct 2026): the filtered names by project and manager, for the months picked (the next three to begin with).
     isClient ? null : Promise.all([todayP, getBusinessTimeZone()]).then(([t, zone]) => {

@@ -2,7 +2,7 @@ import Topbar from "@/components/layout/topbar";
 import CalendarView from "@/features/appointments/components/calendar-view";
 import { clientProjectIds, getCalendarMonth, getCalendarRange } from "@/features/appointments/queries";
 import { ownsClients } from "@/features/clients/queries";
-import { getSalesReps } from "@/features/users/queries";
+import { getRepFilterOptions } from "@/features/users/queries";
 import { addDays, addMonths, isIsoDate, makeIso, monthEnd, monthGrid, monthStart, weekdayOf } from "@/lib/dates";
 import { CALENDAR_VIEWS, calendarFrame } from "@/lib/calendar-frame";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
@@ -51,7 +51,7 @@ export default async function CalendarPage({ searchParams }) {
   // 20+ appointments a day across every client): ?rep=<user id>, ?rep=all for everyone's. Staff only; one starts on
   // their own clients when they have any, as the Projects list does. A project or client chosen is shown whoever's.
   const staff = me && me.role !== "client";
-  const [owns, reps] = staff ? await Promise.all([ownsClients(me.id), getSalesReps()]) : [false, []];
+  const [owns, reps] = staff ? await Promise.all([ownsClients(me.id), getRepFilterOptions()]) : [false, []];
   const repId = !staff || scope ? null : sp?.rep === "all" ? null : id(sp?.rep) ?? (owns && sp?.rep === undefined ? me.id : null);
   const repProjects = repId ? await clientProjectIds({ repId }) : null;
   // The rep picked is kept on every link (the one signed in, by default, needs none; All says so).

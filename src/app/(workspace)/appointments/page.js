@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { AWAITING, clientProjectIds, getAppointmentFilters, getClientAppointments, getWeekAppointments, listAppointments } from "@/features/appointments/queries";
 import UpdateMessage from "@/features/appointments/components/update-message";
-import { getSalesReps } from "@/features/users/queries";
+import { getRepFilterOptions } from "@/features/users/queries";
 import ClientAppointments from "@/features/appointments/components/client-appointments";
 import { getCarrierNames } from "@/features/insurance/queries";
 import { UPDATE_STATUSES, statusColor, statusLabel } from "@/lib/appointment-updates";
@@ -140,7 +140,7 @@ export default async function AppointmentsPage({ searchParams }) {
     return getWeekAppointments({ projectIds, userId: chosen.manager || null });
   });
   const extrasP = meP.then((me) => (me?.role === "client" ? Promise.all([getCarrierNames(), getBusinessTimeZone()]) : [[], null]));
-  const repsP = meP.then((me) => (me?.role === "client" ? [] : getSalesReps()));
+  const repsP = meP.then((me) => (me?.role === "client" ? [] : getRepFilterOptions()));
   const [{ rows, groups }, options, today, me, filters, list, [carriers, tz], reps] = await Promise.all([weekP, getLookups(), todayP, meP, filtersP, listP, extrasP, repsP]);
   const staff = me?.role !== "client";
   const { from, to, q, chosen } = pick([today, me, filters]);

@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ProspectLinks, SicSheetUpload } from "@/features/list-builder/components/request-tools";
 import { listLinks, listRequests } from "@/features/list-builder/queries";
 import { getClientNames } from "@/features/clients/queries";
-import { getSalesReps } from "@/features/users/queries";
+import { getRepFilterOptions, getSalesReps } from "@/features/users/queries";
 import { requestOrigin } from "@/lib/server/action-helpers";
 import { getCurrentUser } from "@/lib/server/session";
 import { STATUSES, criteriaSummary, statusLabel } from "@/lib/list-builder";
@@ -32,12 +32,14 @@ export default async function ListBuilderPage({ searchParams }) {
   const client = me?.role === "client";
   const staff = !client;
   const status = STATUSES.some(([k]) => k === sp?.status) ? sp.status : null;
-  const [requests, clients, reps, links, origin] = await Promise.all([
+  const [requests, clients, reps, links, origin, repFilter] = await Promise.all([
     listRequests({ companyId: staff ? idParam(sp?.client) : null, salesRepId: staff ? idParam(sp?.rep) : null, status }),
     staff ? getClientNames() : [],
     staff ? getSalesReps() : [],
     staff ? listLinks() : [],
     staff ? requestOrigin() : "",
+    // The filter: administrators and clients' Sales Reps (Sean, Dec 2026); a link's Sales Rep: any administrator or manager.
+    staff ? getRepFilterOptions() : [],
   ]);
   const clientOptions = clients.map((c) => ({ value: String(c.id), label: c.name }));
 
@@ -56,7 +58,7 @@ export default async function ListBuilderPage({ searchParams }) {
           {staff ? (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-[var(--panel-border)] px-5 py-3">
               <ParamSelect name="client" label="Client" placeholder="All clients" value={sp?.client ?? ""} options={clientOptions} />
-              <ParamSelect name="rep" label="Sales Rep" placeholder="All" value={sp?.rep ?? ""} options={reps.map((r) => ({ value: String(r.id), label: r.name }))} />
+              <ParamSelect name="rep" label="Sales Rep" placeholder="All" value={sp?.rep ?? ""} options={repFilter.map((r) => ({ value: String(r.id), label: r.name }))} />
               <ParamSelect name="status" label="Status" placeholder="Any" value={status ?? ""} options={STATUSES.map(([value, label]) => ({ value, label }))} />
             </div>
           ) : null}

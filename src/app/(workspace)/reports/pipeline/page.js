@@ -6,7 +6,7 @@ import KeepFilters from "@/features/reports/components/keep-filters";
 import PipelineReport from "@/features/reports/components/pipeline-report";
 import XdateFilterBar from "@/features/reports/components/xdate-filter-bar";
 import { getPipelineManagers, getPipelineReport } from "@/features/reports/queries";
-import { getSalesReps } from "@/features/users/queries";
+import { getRepFilterOptions } from "@/features/users/queries";
 import { pipelineMonths, readXdateFilters } from "@/lib/pipeline";
 import { getBusinessTimeZone, getBusinessToday } from "@/lib/server/business-day";
 import { getCurrentUser } from "@/lib/server/session";
@@ -26,7 +26,7 @@ export default async function PipelinePage({ searchParams }) {
   const sp = await searchParams;
   const filters = readXdateFilters(sp);
   const supabase = await createClient();
-  const [me, today, tz, reps, managers] = await Promise.all([getCurrentUser(), getBusinessToday(), getBusinessTimeZone(), getSalesReps(), getPipelineManagers()]);
+  const [me, today, tz, reps, managers] = await Promise.all([getCurrentUser(), getBusinessToday(), getBusinessTimeZone(), getRepFilterOptions(), getPipelineManagers()]);
   // Their projects, and those projects' clients, for the filters.
   const { data: assigned } = await supabase.from("project_assignments")
     .select("project:projects(id, name, company_id, deleted_at, type:project_types(code), company:companies(id, name))")

@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ownsClients } from "@/features/clients/queries";
 import ProfitClients from "@/features/reports/components/profit-clients";
 import { getProfitData } from "@/features/reports/profit-queries";
-import { getSalesReps } from "@/features/users/queries";
+import { getRepFilterOptions } from "@/features/users/queries";
 import { addUp, projectProfit } from "@/lib/profit";
 import { formatIso, formatRange, isIsoDate } from "@/lib/dates";
 import { getBusinessToday } from "@/lib/server/business-day";
@@ -52,7 +52,7 @@ export default async function ProfitReport({ searchParams }) {
   const to = chosen ? sp.to : today;
 
   const old = sp?.old === "1";
-  const [owns, reps] = await Promise.all([ownsClients(me.id), getSalesReps()]);
+  const [owns, reps] = await Promise.all([ownsClients(me.id), getRepFilterOptions()]);
   const repPick = sp?.rep === "all" ? "all" : /^[1-9]\d{0,17}$/.test(sp?.rep ?? "") ? sp.rep : null;
   const repId = companyId || repPick === "all" ? null : repPick ? Number(repPick) : owns ? me.id : null;
 

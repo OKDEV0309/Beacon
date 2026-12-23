@@ -5,6 +5,7 @@ import { addDays } from "@/lib/dates";
 import { colorFor, fullName, initialsOf, shortName, timeAgo } from "@/lib/format";
 import { one, paged, runPaged } from "@/lib/server/query-helpers";
 import { getCurrentUser } from "@/lib/server/session";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export const ROLE_LABEL = { admin: "Administrator", manager: "Manager", agent: "Agent", client: "Client" };
@@ -265,4 +266,26 @@ export async function getSalesReps() {
     .in("role", ["admin", "manager"]).eq("status", "active").order("first_name").order("last_name");
   if (error) throw error;
   return (data ?? []).map((u) => ({ id: u.id, name: fullName(u), role: ROLE_LABEL[u.role] ?? u.role }));
+}
+
+/**
+ * The names in a Sales Rep filter (Sean, Dec 2026: "the only names that come up on the drop-down are people
+ * classified as sales reps or Admins"): the active administrators, and anyone who is a client's Sales Rep. Choosing
+ * a client's Sales Rep still offers every administrator and manager (getSalesReps).
+ */
+export async function getRepFilterOptions() {
+  const [supabase, me] = await Promise.all([createClient(), getCurrentUser()]);
+  if (!me || me.role === "client") return [];
+  // Every client's Sales Rep, whichever clients the one looking may see (only their ids are read).
+  const reader = createAdminClient() ?? supabase;
+  const [people, owners] = await Promise.all([
+    supabase.from("users").select("id, first_name, last_name, email, role")
+      .in("role", ["admin", "manager"]).eq("status", "active").order("first_name").order("last_name"),
+    reader.from("companies").select("sales_rep_id").not("sales_rep_id", "is", null).is("deleted_at", null),
+  ]);
+  if (people.error) throw people.error;
+  if (owners.error) throw owners.error;
+  const reps = new Set((owners.data ?? []).map((c) => c.sales_rep_id));
+  return (people.data ?? []).filter((u) => u.role === "admin" || reps.has(u.id))
+    .map((u) => ({ id: u.id, name: fullName(u), role: ROLE_LABEL[u.role] ?? u.role }));
 }

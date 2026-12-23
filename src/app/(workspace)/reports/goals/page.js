@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { GoalBar } from "@/features/projects/components/project-goals";
 import { getProjectMonthCounts, getProjects } from "@/features/projects/queries";
-import { getSalesReps } from "@/features/users/queries";
+import { getRepFilterOptions } from "@/features/users/queries";
 import { getLeadStatsFor } from "@/features/stats/queries";
 import { getBusinessToday } from "@/lib/server/business-day";
 import { getCurrentUser } from "@/lib/server/session";
@@ -40,7 +40,7 @@ export default async function GoalsReport({ searchParams }) {
   // Narrowed by the client's Sales Rep and the kind of project (Oct 2026), each with All.
   const type = TYPES.some(([k]) => k === sp?.type) ? sp.type : "";
   const sort = SORTS.find(([k]) => k === sp?.sort) ?? null;
-  const [projects, today, reps, me] = await Promise.all([getProjects(), getBusinessToday(), getSalesReps(), getCurrentUser()]);
+  const [projects, today, reps, me] = await Promise.all([getProjects(), getBusinessToday(), getRepFilterOptions(), getCurrentUser()]);
   // The Sales Rep: as chosen ("all" for everyone's), else the one signed in when they are one (Sean, Dec 2026: "Please
   // set this to default to sales rep instead of all"), as Appointment Updates does.
   const repParam = sp?.rep === "all" ? "all" : reps.some((r) => String(r.id) === sp?.rep) ? sp.rep : null;

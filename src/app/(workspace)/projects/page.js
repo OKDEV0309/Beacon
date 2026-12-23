@@ -20,7 +20,7 @@ import { getLookups } from "@/lib/server/lookups";
 import { readListParams } from "@/lib/paging";
 import { deleteProject } from "@/features/projects/actions";
 import { getCurrentUser } from "@/lib/server/session";
-import { getAssignableStaff, getSalesReps } from "@/features/users/queries";
+import { getAssignableStaff, getRepFilterOptions } from "@/features/users/queries";
 import ProjectManagerCell from "@/features/projects/components/project-manager-cell";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +58,7 @@ export default async function ProjectsPage({ searchParams }) {
   const [rows, stats, lookups, offices, clientGroups, reps, staff] = await Promise.all([
     // Every project of the clients picked: Status, Type and the search filter it where it is shown (Nov 2026:
     // changing Status reloaded the whole page). The tiles follow the client filters (Oct 2026).
-    listAllProjects(params.filters), (client ? Promise.resolve(null) : getFilteredClients(params.filters)).then(getProjectStats), getLookups(), client ? {} : getOfficeOptions(), client ? {} : getClientGroups(), client ? [] : getSalesReps(),
+    listAllProjects(params.filters), (client ? Promise.resolve(null) : getFilteredClients(params.filters)).then(getProjectStats), getLookups(), client ? {} : getOfficeOptions(), client ? {} : getClientGroups(), client ? [] : getRepFilterOptions(),
     canManage ? getAssignableStaff() : [],
   ]);
   // Who can manage a project: its account managers and administrators.
