@@ -1,5 +1,6 @@
 import { after, NextResponse } from "next/server";
-import { publicOrigin } from "@/lib/origin";
+import { appOrigin, publicOrigin } from "@/lib/origin";
+import { emailVoicemail } from "@/lib/server/voicemail-email";
 import { callClock, formatDial, searchDigits } from "@/lib/phone";
 import { CALLS_ROLES, phoneSettings, twilioConfig } from "@/lib/server/twilio";
 import { callableNumber, identityOf, twiml, userIdOf, validTwilioSignature, xml } from "@/lib/twilio-voice";
@@ -129,7 +130,7 @@ export async function POST(request) {
     return params.DialCallStatus === "completed" ? answer("<Hangup/>") : toVoicemail(box);
   }
   if (step === "left") {
-    await tellOfVoicemail(admin, params, publicOrigin(request.headers), box);
+    await tellOfVoicemail(admin, params, publicOrigin(request.headers), box, appOrigin(request.headers));
     return answer("<Hangup/>");
   }
 
@@ -359,7 +360,7 @@ async function tellOfRecording(admin, params, query, origin) {
  * own; the general voicemail's 1-2 people, "the voicemails have been coming to my inbox… which I don't want
  * anymore"; a line's), who may play it; else each administrator. It names the lead when the number is one's.
  */
-async function tellOfVoicemail(admin, params, origin, box = null) {
+async function tellOfVoicemail(admin, params, origin, box = null, app = origin) {
   const sid = params.RecordingSid;
   const secs = Number(params.RecordingDuration) || 0;
   if (!admin || !/^RE[0-9a-f]{32}$/i.test(sid ?? "") || secs < 1) return;
@@ -375,8 +376,42 @@ async function tellOfVoicemail(admin, params, origin, box = null) {
     `Listen: ${origin}/api/phone/recordings/${sid}`,
   ].filter(Boolean).join("\n");
   const title = `${box?.kind === "general" ? "General voicemail" : "Voicemail"} from ${from}`;
+  const people = await boxPeople(admin, box);
   const { error } = await admin.rpc("phone_voicemail_notice_to", {
-    p_users: await boxPeople(admin, box), p_sid: sid, p_title: title, p_body: body, p_link: lead ? `/leads/${lead.id}` : null,
+    p_users: people, p_sid: sid, p_title: title, p_body: body, p_link: lead ? `/leads/${lead.id}` : null,
   });
-  if (error) console.error("[twilio/voice] voicemail notice", error.message);
+  if (error) {
+    console.error("[twilio/voice] voicemail notice", error.message);
+    return;
+  }
+  // By email too, the recording attached (Sean, Dec 2026), once Twilio has its answer: to the same people as the
+  // notice (phone_voicemail_notice_to: the box's, else the administrators).
+  const createdAt = new Date().toISOString();
+  after(async () => {
+    const to = await voicemailPeople(admin, people);
+    await emailVoicemail(admin, { notice: { title, body, created_at: createdAt }, to, origin: app, leftFor: await boxName(admin, box) });
+  });
+}
+
+/** Who a voicemail's notice went to (as phone_voicemail_notice_to): the box's active people, else the administrators. */
+async function voicemailPeople(admin, people) {
+  const active = async (q) => ((await q).data ?? []).map((u) => u.id);
+  const theirs = people?.length
+    ? await active(admin.from("users").select("id").in("id", people).eq("status", "active").is("deleted_at", null))
+    : [];
+  return theirs.length ? theirs : active(admin.from("users").select("id").eq("role", "admin").eq("status", "active").is("deleted_at", null));
+}
+
+/** Who a voicemail was left for, as its email says it: "Mike Preston", "the general voicemail", "the Insurance Office line". */
+async function boxName(admin, box) {
+  if (box?.kind === "general") return "the general voicemail";
+  if (box?.kind === "user") {
+    const { data } = await admin.from("users").select("first_name, last_name, email").eq("id", box.id).maybeSingle();
+    return data ? fullName(data) : null;
+  }
+  if (box?.kind === "line") {
+    const { data } = await admin.from("phone_lines").select("label").eq("id", box.id).maybeSingle();
+    return data?.label ? `the ${data.label} line` : null;
+  }
+  return null;
 }

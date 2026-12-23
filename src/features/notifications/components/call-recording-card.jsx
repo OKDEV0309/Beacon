@@ -40,6 +40,13 @@ export default function CallRecordingCard({ voicemail: v, at, leadHref = null })
           </>
         ) : null}
       </div>
+      {/* Passed on by someone (Dec 2026), with their note. */}
+      {v.forwarded ? (
+        <p className="mt-2 rounded-md bg-primary/5 px-3 py-2 text-sm" data-call-recording-forwarded>
+          <span className="font-medium">Forwarded by {v.forwarded.by}</span>
+          {v.forwarded.note ? <span className="text-muted-foreground">: “{v.forwarded.note}”</span> : null}
+        </p>
+      ) : null}
 
       <RecordingPlayer src={`/api/phone/recordings/${v.recordingSid}`} seconds={v.seconds} />
 

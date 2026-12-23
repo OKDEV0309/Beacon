@@ -13,14 +13,26 @@ export const dynamic = "force-dynamic";
  * linked from its notification), played here for an administrator, or for the
  * person who recorded the call (phone_recordings): Twilio asks for the
  * account's own login to fetch one, which never leaves the server. A voicemail plays for the people of the
- * box it was left in (phone_voicemail_access). A client's people (Sean, Dec 2026): a call on a lead of theirs, when
+ * box it was left in, and those it was forwarded to, whatever their role (phone_voicemail_access). A client's people (Sean, Dec 2026): a call on a lead of theirs, when
  * their client has recordings.
  */
+/** A voicemail left in their box, or forwarded to them (phone_voicemail_access). */
+async function voicemailIsTheirs(me, sid) {
+  const admin = createAdminClient();
+  if (!admin) return false;
+  const { data } = await admin.from("phone_voicemail_access").select("user_id").eq("recording_sid", sid).eq("user_id", me.id).maybeSingle();
+  return Boolean(data);
+}
+
 export async function GET(request, { params }) {
   const me = await getCurrentUser();
   const { sid } = await params;
   if (!/^RE[0-9a-f]{32}$/i.test(sid)) return NextResponse.json({ error: "No such recording" }, { status: 404 });
-  if (me?.role === "client") {
+  // Left for them or forwarded to them (Sean, Dec 2026: to "other managers, admins, clients, & agents"): theirs to
+  // play, whatever their role.
+  if (me?.status === "active" && (await voicemailIsTheirs(me, sid))) {
+    // Played below.
+  } else if (me?.role === "client") {
     if (me.status !== "active" || !(await clientMayPlay(me, sid))) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   } else if (!canCall(me)) {
     return NextResponse.json({ error: "Not allowed" }, { status: 403 });

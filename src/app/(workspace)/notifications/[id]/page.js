@@ -9,7 +9,9 @@ import KeepUnread from "@/features/notifications/components/keep-unread";
 import NotificationThread from "@/features/notifications/components/notification-thread";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getNotificationThread } from "@/features/notifications/queries";
+import { getMessageRecipients, getNotificationThread } from "@/features/notifications/queries";
+import ForwardVoicemail from "@/features/notifications/components/forward-voicemail";
+import { getCurrentUser } from "@/lib/server/session";
 import { KIND_ICONS, KIND_LABELS, ROLE_LABELS, linkLabel } from "@/features/notifications/kinds";
 import { colorFor } from "@/lib/format";
 import LinkedText from "@/components/shared/linked-text";
@@ -26,13 +28,17 @@ export const dynamic = "force-dynamic";
 export default async function NotificationPage({ params }) {
   const { id } = await params;
   if (!/^[1-9]\d{0,17}$/.test(id)) notFound();
-  const thread = await getNotificationThread(Number(id));
+  const [thread, me] = await Promise.all([getNotificationThread(Number(id)), getCurrentUser()]);
   if (!thread) notFound();
 
   const { notification: n, person, messages } = thread;
   const Icon = KIND_ICONS[n.kind] ?? Bell;
-  // A voicemail on the Lighthouse phone, or a call recorded on it: its recording to play, rather than a link to it (Nov 2026).
-  const voicemail = n.kind === "system" && !person ? recordingOf(n) : null;
+  // A voicemail on the Lighthouse phone, or a call recorded on it: its recording to play, rather than a link to it (Nov 2026);
+  // one forwarded too, from whoever forwarded it (Dec 2026), with the conversation with them beside it.
+  const voicemail = n.kind === "system" ? recordingOf(n) : null;
+  // Forwarding it on (Sean, Dec 2026): an administrator or a manager, to anyone they may message.
+  const forwardTo = voicemail?.kind === "voicemail" && ["admin", "manager"].includes(me?.role) && !me?.viewingAs
+    ? (await getMessageRecipients(me)).people.filter((p) => p.id !== me.id) : null;
 
   return (
     <>
@@ -96,6 +102,7 @@ export default async function NotificationPage({ params }) {
                     </Link>
                   </Button>
                 ) : null}
+                {forwardTo ? <ForwardVoicemail sid={voicemail.recordingSid} people={forwardTo} /> : null}
                 {/* Keep it for later (client, Nov 2026). */}
                 <KeepUnread id={n.id} />
               </div>

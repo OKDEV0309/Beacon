@@ -18,7 +18,8 @@ const VOICEMAIL = /^(General )?Voicemail from (.+)$/i;
 
 /**
  * The voicemail in a notification, or null when it is not one: { from, recordingSid, seconds, lead, transcript,
- * general } (`general`: left in the general voicemail).
+ * general, forwarded } (`general`: left in the general voicemail; `forwarded`: { by, note } when someone passed it
+ * on, Dec 2026: a line "Forwarded by <name>[: note]" before the transcript).
  */
 export function voicemailOf(n) {
   const v = heard(n, VOICEMAIL);
@@ -50,8 +51,10 @@ function heard(n, titled) {
   const transcriptAt = lines.findIndex((l) => l.startsWith("Transcript: "));
   const transcript = transcriptAt >= 0 ? lines.slice(transcriptAt).join("\n").slice("Transcript: ".length).trim() || null : null;
   // The lead's line comes first, before the length, when there is one.
-  const lead = lines[0] && !/ long$|^Listen: |^Transcript: /.test(lines[0]) ? lines[0] : null;
-  return { from, recordingSid, seconds, lead, transcript };
+  const lead = lines[0] && !/ long$|^Listen: |^Transcript: |^Forwarded by /.test(lines[0]) ? lines[0] : null;
+  const fwd = /^Forwarded by (.+?)(?:: (.*))?$/.exec(lines.slice(0, transcriptAt >= 0 ? transcriptAt : undefined).find((l) => l.startsWith("Forwarded by ")) ?? "");
+  const forwarded = fwd ? { by: fwd[1].trim(), note: fwd[2]?.trim() || null } : null;
+  return { from, recordingSid, seconds, lead, transcript, forwarded };
 }
 
 /**
@@ -66,6 +69,13 @@ export function notificationText(n) {
   const length = v.seconds ? `${Math.floor(v.seconds / 60)}:${String(v.seconds % 60).padStart(2, "0")}` : null;
   if (v.kind === "recording") {
     return { title: `Your call with ${v.from} was recorded`, body: ["Recording ready to play", length, v.lead].filter(Boolean).join(" · ") };
+  }
+  // Passed on by someone (Dec 2026): theirs, with their note.
+  if (v.forwarded) {
+    return {
+      title: `${v.forwarded.by} forwarded a voicemail from ${v.from}`,
+      body: [v.forwarded.note ? `“${v.forwarded.note}”` : null, length, v.lead].filter(Boolean).join(" · ") || null,
+    };
   }
   return {
     title: `You missed a call from ${v.from}`,

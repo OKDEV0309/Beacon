@@ -36,6 +36,17 @@ check("…read as the call missed, saying it was the general voicemail, without 
   gShown.title === "You missed a call from +1 (920) 555-0142" && gShown.body === "Left a general voicemail · 0:29 · Delta Door · Dana Reyes", JSON.stringify(gShown));
 check("…and not taken for a recorded call", recordingOf(general)?.kind === "voicemail" && callRecordingOf(general) === null);
 
+// Forwarded in Lighthouse (Sean, Dec 2026): who passed it on and their note, before the transcript, which stays its own.
+const fwd = { title: "Voicemail from (602) 555-0144", body: `Delta Door · Dana Reyes\n0:42 long\n${listen}\nForwarded by Sean Fitzgerald: Can you call: them back today?\nTranscript: Hi, it's Dana.` };
+const f = voicemailOf(fwd);
+check("a forwarded voicemail: who forwarded it and their note (a colon in it kept)", f?.forwarded?.by === "Sean Fitzgerald" && f.forwarded.note === "Can you call: them back today?", JSON.stringify(f?.forwarded));
+check("…the lead, the length and the transcript as they were", f?.lead === "Delta Door · Dana Reyes" && f.seconds === 42 && f.transcript === "Hi, it's Dana.", JSON.stringify(f));
+const fShown = notificationText(fwd);
+check("…read as theirs, with the note", fShown.title === "Sean Fitzgerald forwarded a voicemail from (602) 555-0144" && fShown.body === "“Can you call: them back today?” · 0:42 · Delta Door · Dana Reyes", JSON.stringify(fShown));
+const bare = voicemailOf({ title: "General voicemail from (602) 555-0144", body: `0:09 long\n${listen}\nForwarded by Mike Preston` });
+check("…with no note, and no lead: the forward line isn't taken for the lead", bare?.forwarded?.by === "Mike Preston" && bare.forwarded.note === null && bare.lead === null && bare.general === true, JSON.stringify(bare));
+check("not forwarded: none", voicemailOf({ title: "Voicemail from (602) 555-0144", body: `0:09 long\n${listen}` })?.forwarded === null);
+
 // A call recorded with the phone's Record button (Nov 2026), told to whoever recorded it.
 const rec = { title: "Recorded call with (510) 831-0107", body: `Delta Door · Dana Reyes\n0:42 long\n${listen}` };
 const r = callRecordingOf(rec);
