@@ -17,6 +17,7 @@ import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
 import { startMailCatcher } from "../support/smtp.mjs";
 import { APP_URL } from "../support/env.mjs";
+import { readFileSync } from "node:fs";
 
 const SECRET = process.env.TEST_PUSH_SECRET ?? "lighthouse-local-flush-test";
 const RUN = Date.now();
@@ -135,6 +136,28 @@ try {
   await until(() => g2sent().length >= 1 || null, { timeout: 15000 });
   await sleep(2500);
   check("passed: one email to the client, not two, with the result put right", g2sent().length === 1 && g2sent()[0] === "Appointment-Phone", JSON.stringify(g2sent()));
+
+  // Sean, Dec 2026: "System is still showing me as the manager if I save anything on a given record that's in QA".
+  section("An administrator saves on one with nothing waiting: held as the manager's who set it");
+  await admin.go(`/leads/${g2}`, 5000);
+  await pick(admin, "Appointment-Phone");
+  await until(() => admin.ev(`!!document.querySelector('input[name="appt_date"]')`));
+  await admin.fill('input[name="appt_date"]', sql("select ((now() at time zone public.business_tz())::date + 5)::text"));
+  await admin.fill('select[name="appt_time"]', "1:00 PM");
+  await admin.click("button", "Save:");
+  const resaved = await until(() => { const h = JSON.parse(sql(`select coalesce(json_agg(t), '[]') from (select id, user_id from public.delivery_holds where lead_id = ${g2} and status = 'held') t`));
+    return h.length ? h : null; }, { timeout: 15000 });
+  check("a new one held, the manager's who set the appointment, not the administrator's", resaved?.length === 1 && resaved[0].user_id === SEAN, JSON.stringify(resaved));
+  const seanName = sql(`select first_name || ' ' || last_name from public.users where id = ${SEAN}`);
+  await admin.go("/qa", 5000);
+  const qaRow = await until(() => admin.ev(`[...document.querySelectorAll('tr[data-held]')].find((r) => r.innerText.includes(${JSON.stringify(`${TAG} G2 Logistics`)}))?.innerText ?? null`));
+  check("…the QA page's Manager says so", Boolean(qaRow?.includes(seanName)), qaRow);
+  // One put down to the administrator before: put right by migration 20270608100000.
+  const ADMIN = Number(sql("select id from public.users where email='admin@beacon.test'"));
+  sql(`update public.delivery_holds set user_id = ${ADMIN} where id = ${resaved[0].id}`);
+  sql(readFileSync(new URL("../../supabase/migrations/20270608100000_qa_hold_manager.sql", import.meta.url), "utf8"));
+  check("…and one put down to an administrator before is put right", sql(`select user_id from public.delivery_holds where id = ${resaved[0].id}`) === String(SEAN));
+  sql(`delete from public.delivery_holds where id = ${resaved[0].id}`); // not sent by the clearing below
 
   section("One cut off part way (Sean, Nov 2026: still sitting in QA)");
   const lodge = Number(sql(`insert into public.leads (company_name, contact_name, phone, city, state, project_id, assigned_user_id)
