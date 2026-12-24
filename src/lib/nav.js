@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Target, CalendarDays, CalendarRange, Users, FolderKanban,
   UserCog, Building2, Combine, MessageSquareText, ClipboardCheck, Megaphone, FileText,
   Upload, BarChart3, BellRing, ShieldCheck, Settings, History, KeyRound, Database, Bell, PhoneCall, PhoneForwarded,
-  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Crown, Flame, PiggyBank, UserPlus, GraduationCap } from "lucide-react";
+  CalendarSearch, Banknote, Clock, ClipboardList, UsersRound, Palette, Timer, Goal, ClipboardPen, Gauge, ListFilter, Wallet, Receipt, Crown, Flame, PiggyBank, UserPlus, GraduationCap } from "lucide-react";
 
 export const ROLES = {
   admin: { label: "Administrator" },
@@ -84,6 +84,9 @@ export const navGroups = [
       // Program Funding's payments (client, Nov 2026): an administrator's every client's, a Sales Rep's their own.
       // Not an account manager who is no client's Sales Rep (Sean, Nov 2026): Accounts is gone from their menu.
       { href: "/payments", label: "Payments Due", icon: Wallet, roles: ["admin", "manager"], salesReps: true },
+      // Billing (Sean, Dec 2026): what each project produced in the days billed (leads developed, appointments held), by
+      // name, and what a prior invoice has billed already. The same people as Payments Due.
+      { href: "/billing", label: "Billing", icon: Receipt, roles: ["admin", "manager"], salesReps: true },
     ],
   },
   {
