@@ -50,6 +50,13 @@ try {
   check("four figures: team members, hours worked, leads held, appointments",
     /Team Members/.test(stats[0]) && /Hours Worked/.test(stats[1]) && /Leads Held/.test(stats[2]) && /Appointments/.test(stats[3]), JSON.stringify(stats));
   check("the team's activity trend, as lines", await admin.ev(`document.querySelector('[data-team-trend] [data-report-chart]')?.dataset.chartShown`) === "line");
+  // Sean (Dec 2026): calls on the same axis made it "a large range of 0-100 to start with with hardly any of the leads/appts bars coming up".
+  const trend = await admin.ev(`(() => { const c = document.querySelector('[data-report-chart="team-trend"]'); return c && {
+    legend: c.querySelector('[data-chart-legend]')?.innerText.replace(/\\s+/g, ' '), ticks: [...c.querySelectorAll('[data-axis-tick]')].map((t) => Number(t.dataset.axisTick)) }; })()`);
+  check("leads and appointments on a chart of their own, counted in fives from 0 to 30 at least",
+    /Leads/i.test(trend?.legend ?? "") && /Appointments/i.test(trend?.legend ?? "") && !/Calls/i.test(trend?.legend ?? "")
+    && trend.ticks.length >= 7 && trend.ticks.slice(0, 7).join() === "0,5,10,15,20,25,30", JSON.stringify(trend));
+  check("…and the calls on one of their own under it", await admin.ev(`!!document.querySelector('[data-team-trend] [data-report-chart="team-calls"]')`));
   check("top performers beside it", await admin.ev(`!!document.querySelector('[data-top-performers]')`));
   const heads = await admin.ev(`[...document.querySelectorAll('[data-manager-board] th')].map((t) => t.textContent.trim()).filter(Boolean)`);
   check("the table: employee, region, hours, leads, calls, appointments, not worked 7+ days, performance",

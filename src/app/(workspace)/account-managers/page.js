@@ -129,12 +129,15 @@ export default async function AccountManagersPage({ searchParams }) {
     key: d, title: dayLabel(d), label: i % every === 0 ? (period.days.length > 10 ? String(Number(d.slice(8, 10))) : dayLabel(d)) : "",
     values: { developed: period.series.developed[i], called: period.series.called[i], appts: period.series.appts[i] },
   }));
+  // Sean's colours (Nov 2026): leads green, appointments yellow, calls blue. Calls on a chart of their own (Sean, Dec 2026:
+  // on one axis with them, "a large range of 0-100 to start with with hardly any of the leads/appts bars coming up"):
+  // leads and appointments counted in fives, as the dashboard's day is.
   const trend = [
-    // Sean's colours (Nov 2026): leads green, appointments yellow, calls blue.
     { key: "developed", label: "Leads", color: "var(--neon-emerald)" },
-    { key: "called", label: "Calls", color: "var(--neon-blue)" },
     { key: "appts", label: "Appointments", color: "var(--neon-yellow)" },
   ];
+  const calls = [{ key: "called", label: "Calls", color: "var(--neon-blue)" }];
+  const sumOf = (key) => period.series[key].reduce((n, v) => n + (Number(v) || 0), 0).toLocaleString();
   // The address's other parameters (the card open, `m`, apart), for the date controls' links.
   const params = otherParams(sp, "m");
   const viewOf = { key: view.key, anchor: view.anchor, label: view.label, prev: view.prev ?? null, next: view.next ?? null,
@@ -155,8 +158,15 @@ export default async function AccountManagersPage({ searchParams }) {
           <Card className="lg:col-span-2" data-team-trend>
             <div className="flex items-center gap-2 px-5 pt-4 text-base font-semibold"><TrendingUp className="size-4 text-primary" /> Team Activity Trend</div>
             <div className="px-4 pb-4 pt-2">
-              {points.length ? <ReportChart id="team-trend" points={points} series={trend} defaultType="line" height="h-60" looseLabels />
-                : <p className="py-16 text-center text-sm text-muted-foreground">No days to show yet.</p>}
+              {points.length ? (
+                <>
+                  <ReportChart id="team-trend" points={points} series={trend} defaultType="line" height="h-60" looseLabels scale="fives" />
+                  <div className="mt-4 mb-1 flex items-center gap-1.5 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                    <span className="size-2 rounded-full" style={{ background: "var(--neon-blue)" }} /> Calls · {sumOf("called")}
+                  </div>
+                  <ReportChart id="team-calls" points={points} series={calls} defaultType="line" height="h-28" looseLabels data-team-calls />
+                </>
+              ) : <p className="py-16 text-center text-sm text-muted-foreground">No days to show yet.</p>}
             </div>
           </Card>
           <Card data-top-performers>

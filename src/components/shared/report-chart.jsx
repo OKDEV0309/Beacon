@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import Link from "@/components/shared/intent-link";
 import TipLayer from "@/components/shared/tip-layer";
 import { niceScale, tickLabel } from "@/lib/chart-scale";
+import { dayScale } from "@/lib/production-chart";
 import { cn } from "@/lib/utils";
 
 const fmt = (n) => Number(n ?? 0).toLocaleString("en-US");
@@ -41,11 +42,13 @@ const useChartPick = () => useSyncExternalStore(watch, () => document.documentEl
  *   prefix    before the axis figures ("$")
  *   looseLabels  the points' labels centred on their point and free to spill past its column, as a tile's are
  *             (many narrow points, a label every few: a manager's trend on Account Managers, Nov 2026)
+ *   scale     "fives": the value axis 0 to 30 at least, in fives, in tens past 60, as the dashboard's day
+ *             (Account Managers' leads and appointments, Sean, Dec 2026); else niceScale's round steps
  * Anything else (data-months-chart…) goes on the plot, the element the tooltips belong to.
  */
 export default function ReportChart({
   id, points, series, stacked = false, defaultType = "bar", tips, legendExtra, variant = "full",
-  height = "h-60", prefix = "", caption, looseLabels = false, className, ...rest
+  height = "h-60", prefix = "", caption, looseLabels = false, scale: scaleName, className, ...rest
 }) {
   const tile = variant === "tile";
   const loose = tile || looseLabels;
@@ -55,7 +58,7 @@ export default function ReportChart({
   // Stacked bars and areas reach each point's whole; lines (and side-by-side bars) their own figures.
   const sums = stacked && type !== "line";
   const top = Math.max(0, ...points.map((p) => (sums ? total(p) : Math.max(0, ...series.map((s) => Number(p.values[s.key]) || 0)))));
-  const scale = niceScale(top, tile ? 2 : 4);
+  const scale = scaleName === "fives" ? dayScale(top) : niceScale(top, tile ? 2 : 4);
   const pct = (v) => (Math.max(0, Number(v) || 0) / scale.top) * 100;
   const labels = !tile || points.some((p) => p.label);
   // A tile names at most 8 points along its foot (a month's 30 days: every 4th), the tooltips all of them.
