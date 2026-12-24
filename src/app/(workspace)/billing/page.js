@@ -1,4 +1,4 @@
-import { CalendarCheck2, Receipt } from "lucide-react";
+import { Archive, CalendarCheck2, Download, Receipt, Sheet, TrendingUp } from "lucide-react";
 import Link from "@/components/shared/intent-link";
 import Topbar from "@/components/layout/topbar";
 import SectionHeader from "@/components/shared/section-header";
@@ -6,19 +6,26 @@ import ParamSelect from "@/components/shared/param-select";
 import DateRangePicker from "@/components/shared/date-range-picker";
 import ToneBadge from "@/components/shared/tone-badge";
 import { Card } from "@/components/ui/card";
-import { getBilling } from "@/features/billing/queries";
-import { BILLING_TYPES, billingLabel, defaultRange, ofBillingType, summarizeBilling } from "@/lib/billing";
+import { getBillingView, getSavedBills } from "@/features/billing/queries";
+import PaymentTypeSelect from "@/features/billing/components/payment-type-select";
+import SaveBill from "@/features/billing/components/save-bill";
+import DeleteBill from "@/features/billing/components/delete-bill";
+import { BILLING_TYPES, SPLITS, billingLabel, paymentTypeLabel } from "@/lib/billing";
 import { statusLabel } from "@/lib/appointment-updates";
 import { usd } from "@/lib/funding";
 import { mediumDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { getBusinessToday } from "@/lib/server/business-day";
 import { getCurrentUser } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const ID = /^[1-9]\d*$/;
 const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const VIEWS = [
+  { value: "projects", label: "By project", icon: Receipt },
+  { value: "bill", label: "Monthly bill", icon: Sheet },
+  { value: "saved", label: "Saved bills", icon: Archive, admin: true },
+];
 
 /**
  * Billing (Sean, Dec 2026: "If I was running billing for all of my projects on the 16th, I would want to show by
@@ -28,24 +35,22 @@ const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? 
  * to today, to start with; any days, for a client billed every couple of months), by name with each appointment's
  * status, at the project's billing rates; what a prior invoice billed already is listed apart and not owed again.
  * By Sales Rep (yours, to start with, when you are one), client and how the project is billed.
+ *
+ * The monthly bill (Sean, Dec 2026: his spreadsheet, "Sheet1 shows the production and what's billed and Sheet2 shows
+ * the cost breakdown for what we paid out and the profit/split… a report I can pull in a spreadsheet that's archived in
+ * the system… or automatically updated throughout the billing period… good for projections"): the same, a line a
+ * client (rep leads, match leads, appointments, the Lighthouse fee), what it cost an administrator in pay, the profit
+ * and the split; downloaded as a spreadsheet, and saved as it stands under Saved bills.
  */
 export default async function BillingPage({ searchParams }) {
   const sp = (await searchParams) ?? {};
   const [me, today] = await Promise.all([getCurrentUser(), getBusinessToday()]);
-  const start = defaultRange(today);
-  const from = ISO.test(String(sp.from ?? "")) ? sp.from : start.from;
-  const to = ISO.test(String(sp.to ?? "")) && sp.to >= from ? sp.to : from > start.to ? from : start.to;
-  const { rows: everyone, missing } = await getBilling(from, to);
-  const admin = me?.role === "admin";
-  const rep = everyone.some((r) => r.salesRepId === me?.id);
+  const v = await getBillingView(sp, me, today);
+  const { from, to, admin, type, repPick, clientPick, split, rows, sheet } = v;
+  const view = VIEWS.some((x) => x.value === sp.view && (!x.admin || admin)) ? sp.view : "projects";
+  const saved = view === "saved" ? await getSavedBills() : null;
 
-  const type = BILLING_TYPES.some((t) => t.value === sp.type) ? sp.type : "production";
-  const repPick = sp.rep === "all" || sp.rep === "none" || ID.test(String(sp.rep ?? "")) ? sp.rep : admin && rep ? String(me.id) : "all";
-  const clientPick = ID.test(String(sp.client ?? "")) ? Number(sp.client) : null;
-  const byRep = everyone.filter((r) => !admin || repPick === "all" || (repPick === "none" ? !r.salesRepId : String(r.salesRepId) === repPick));
-  const rows = byRep.filter((r) => ofBillingType(r, type) && (!clientPick || r.clientId === clientPick))
-    .map((r) => ({ ...r, sum: summarizeBilling(r) }));
-
+  const everyone = [...v.clients, ...v.everyone];
   const reps = [...new Map(everyone.filter((r) => r.salesRepId).map((r) => [r.salesRepId, r.salesRep ?? "Sales Rep"])).entries()]
     .sort((a, b) => a[1].localeCompare(b[1]));
   const repOptions = [
@@ -53,31 +58,63 @@ export default async function BillingPage({ searchParams }) {
     ...reps.map(([id, name]) => ({ value: String(id), label: id === me?.id ? `${name} (you)` : name })),
     ...(everyone.some((r) => !r.salesRepId) ? [{ value: "none", label: "No Sales Rep" }] : []),
   ];
-  const clientOptions = [...new Map(byRep.map((r) => [r.clientId, r.client])).entries()]
+  // The clients to pick from: those with something in these days, and on the monthly bill those on a plan too.
+  const pickable = view === "bill" ? [...sheetClients(v), ...v.byRep] : v.byRep;
+  const clientOptions = [...new Map(pickable.map((r) => [r.clientId, r.client])).entries()]
     .sort((a, b) => a[1].localeCompare(b[1])).map(([id, name]) => ({ value: String(id), label: name }));
-  const filtered = Boolean(sp.from || sp.to || clientPick || type !== "production" || (admin && repPick !== (rep ? String(me.id) : "all")));
+  const filtered = Boolean(sp.from || sp.to || clientPick || type !== "production" || (admin && repPick !== v.defaults.rep) || (sp.split && split !== 50));
+
+  // The address with the filters as they are, and a change.
+  const params = { from, to, rep: admin ? repPick : null, client: clientPick, type, split: split !== 50 ? split : null };
+  const href = (path, extra = {}) => {
+    const q = new URLSearchParams();
+    for (const [k, val] of Object.entries({ ...params, ...extra })) if (val != null && val !== "") q.set(k, String(val));
+    return `${path}?${q}`;
+  };
 
   const total = rows.reduce((s, r) => s + r.sum.amount, 0);
   const leadsToBill = rows.reduce((s, r) => s + r.sum.leads.toBill.length, 0);
   const apptsToBill = rows.reduce((s, r) => s + r.sum.appts.toBill.length, 0);
   const days = `${mediumDate(from)} – ${mediumDate(to)}`;
+  const sub = view === "bill"
+    ? `${days} · ${usd(sheet.totals.total)} to bill · ${plural(sheet.lines.length, "client")}`
+    : view === "saved" ? plural(saved?.length ?? 0, "saved bill")
+      : `${days} · ${usd(total)} to bill · ${plural(leadsToBill, "lead")} · ${plural(apptsToBill, "appointment")} held`;
 
   return (
     <>
-      <Topbar title="Billing" sub={`${days} · ${usd(total)} to bill · ${plural(leadsToBill, "lead")} · ${plural(apptsToBill, "appointment")} held`} />
-      <div className="flex-1 space-y-4 p-4 sm:p-6" data-billing-page>
-        <div className="flex flex-wrap items-center gap-2" data-billing-filters>
-          <DateRangePicker fromName="from" toName="to" defaultFrom={from} defaultTo={to} maxDays={400} active />
-          {admin ? <ParamSelect name="rep" label="Sales Rep" value={repPick} options={repOptions} placeholder={null} clears={["client"]} /> : null}
-          <ParamSelect name="client" label="Client" value={clientPick ? String(clientPick) : ""} options={clientOptions} placeholder="All clients" clears={[]} />
-          <ParamSelect name="type" label="Billed" value={type} options={BILLING_TYPES} placeholder={null} clears={[]} />
-          {filtered ? <Link href="/billing" className="text-xs text-muted-foreground hover:text-primary hover:underline" data-billing-clear>Clear filters</Link> : null}
-        </div>
+      <Topbar title="Billing" sub={sub} />
+      <div className="flex-1 space-y-4 p-4 sm:p-6" data-billing-page data-billing-view={view}>
+        <nav className="flex flex-wrap gap-1" aria-label="Billing views">
+          {VIEWS.filter((x) => !x.admin || admin).map((x) => (
+            <Link key={x.value} href={href("/billing", { view: x.value === "projects" ? null : x.value })} aria-current={view === x.value ? "page" : undefined}
+              data-billing-tab={x.value}
+              className={cn("flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors",
+                view === x.value ? "border-primary/50 bg-primary/10 text-primary" : "border-[var(--panel-border)] text-muted-foreground hover:border-primary/40 hover:text-primary")}>
+              <x.icon className="size-3.5" /> {x.label}
+            </Link>
+          ))}
+        </nav>
 
-        {missing ? (
+        {view !== "saved" ? (
+          <div className="flex flex-wrap items-center gap-2" data-billing-filters>
+            <DateRangePicker fromName="from" toName="to" defaultFrom={from} defaultTo={to} maxDays={400} active />
+            {admin ? <ParamSelect name="rep" label="Sales Rep" value={repPick} options={repOptions} placeholder={null} clears={["client"]} /> : null}
+            <ParamSelect name="client" label="Client" value={clientPick ? String(clientPick) : ""} options={clientOptions} placeholder="All clients" clears={[]} />
+            <ParamSelect name="type" label="Billed" value={type} options={BILLING_TYPES} placeholder={null} clears={[]} />
+            {view === "bill" && admin ? <ParamSelect name="split" label="Split" value={String(split)} options={SPLITS} placeholder={null} clears={[]} /> : null}
+            {filtered ? <Link href={view === "projects" ? "/billing" : `/billing?view=${view}`} className="text-xs text-muted-foreground hover:text-primary hover:underline" data-billing-clear>Clear filters</Link> : null}
+          </div>
+        ) : null}
+
+        {v.missing || (view !== "projects" && v.sheetMissing) ? (
           <Card><p className="p-6 text-sm text-muted-foreground" data-billing-missing>
-            Billing isn&apos;t set up on the database yet (migration 20270611100000_billing.sql).
+            Billing isn&apos;t set up on the database yet (migration {v.missing ? "20270611100000_billing.sql" : "20270612100000_billing_sheet.sql"}).
           </p></Card>
+        ) : view === "bill" ? (
+          <MonthlyBill sheet={sheet} admin={admin} canSetPayment={admin || me?.role === "manager"} days={days} download={href("/api/billing/sheet")} params={params} />
+        ) : view === "saved" ? (
+          <SavedBills saved={saved} />
         ) : !rows.length ? (
           <Card><p className="p-6 text-sm text-muted-foreground" data-billing-none>
             No leads developed or appointments held on these projects from {days}.
@@ -90,18 +127,195 @@ export default async function BillingPage({ searchParams }) {
             </ul>
           </Card>
         )}
-        <p className="text-xs text-muted-foreground">
-          Leads count by the day they were developed; appointments by their appointment date (held), not the day they were set.
-          One already billed on an invoice isn&apos;t owed again; an invalid one is listed and credited, and billed once it&apos;s rescheduled and valid.
-        </p>
+        {view !== "saved" ? (
+          <p className="text-xs text-muted-foreground">
+            Leads count by the day they were developed (match leads, the day the Match Tool brought them); appointments by their appointment date (held), not the day they were set.
+            One already billed on an invoice isn&apos;t owed again; an invalid one is listed and credited, and billed once it&apos;s rescheduled and valid.
+            {view === "bill" ? " Lighthouse is the client's Signature Select fee charged in these days. Costs are the pay on what's billed: lead pay on the leads, and all pay on the appointments (setting, confirming, dec sheets), less chargebacks." : null}
+          </p>
+        ) : null}
       </div>
     </>
+  );
+}
+
+/** The clients the monthly bill can list, before the client is picked. */
+const sheetClients = (v) => v.clientsByRep.filter((c) => (c.plans ?? []).some((p) => p.plan && !p.stopped) || c.lighthouse > 0);
+
+const num = "px-3 py-2 text-right tabular-nums";
+const head = "px-3 py-2 text-right text-[0.62rem] font-bold uppercase tracking-[0.12em] text-muted-foreground whitespace-nowrap";
+const rate = (r, n) => (r == null ? (n ? "Mixed" : "—") : usd(r));
+
+/** The monthly bill: Sean's Sheet1 (what's billed, a line a client) and, an administrator's, Sheet2 (cost, profit, split). */
+function MonthlyBill({ sheet, admin, canSetPayment, days, download, params }) {
+  const { lines, totals } = sheet;
+  if (!lines.length) {
+    return <Card><p className="p-6 text-sm text-muted-foreground" data-billing-none>Nothing to bill for these clients from {days}.</p></Card>;
+  }
+  const actions = (
+    <div className="flex items-center gap-2">
+      <a href={download} data-billing-download
+        className="flex items-center gap-1.5 rounded-md border border-[var(--panel-border)] px-2.5 py-1 text-[0.66rem] font-bold uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary">
+        <Download className="size-3.5" /> Spreadsheet
+      </a>
+      {admin ? <SaveBill params={params} days={days} /> : null}
+    </div>
+  );
+  return (
+    <>
+      <Card data-billing-sheet>
+        <SectionHeader label={`Bill · ${plural(lines.length, "client")} · ${usd(totals.total)}`} icon={Sheet} action={actions} />
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-sm">
+            <thead className="border-b border-[var(--panel-border)]">
+              <tr>
+                <th className={cn(head, "text-left")}>Client</th>
+                <th className={cn(head, "text-left")}>Contact</th>
+                <th className={cn(head, "text-left")}>Payment</th>
+                <th className={head}>Rep leads</th><th className={head}>Match leads</th><th className={head}>Total leads</th>
+                <th className={head}>Lead rate</th><th className={head}>Lead bill</th>
+                <th className={head}>Appts</th><th className={head}>Appt rate</th><th className={head}>Appt bill</th>
+                <th className={head}>Lighthouse</th><th className={head}>Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--panel-border)]">
+              {lines.map((l) => (
+                <tr key={l.clientId} data-billing-line={l.clientId} className={cn(!l.total && "text-muted-foreground")}>
+                  <td className="px-3 py-2 font-medium">{admin ? <Link href={`/clients/${l.clientId}`} className="hover:text-primary hover:underline">{l.client}</Link> : l.client}</td>
+                  <td className="px-3 py-2">{l.contact ?? "—"}</td>
+                  <td className="px-3 py-1">{canSetPayment ? <PaymentTypeSelect clientId={l.clientId} value={l.paymentType} client={l.client} /> : paymentTypeLabel(l.paymentType) || "—"}</td>
+                  <td className={num} data-col="rep">{l.repLeads}</td>
+                  <td className={num} data-col="match">{l.matchLeads}</td>
+                  <td className={cn(num, "font-semibold")} data-col="leads">{l.leads}</td>
+                  <td className={num}>{rate(l.leadRate, l.leads)}</td>
+                  <td className={num} data-col="leadBill">{usd(l.leadBill)}</td>
+                  <td className={cn(num, "font-semibold")} data-col="appts">{l.appts}</td>
+                  <td className={num}>{rate(l.apptRate, l.appts)}</td>
+                  <td className={num} data-col="apptBill">{usd(l.apptBill)}</td>
+                  <td className={num} data-col="lighthouse">{usd(l.lighthouse)}</td>
+                  <td className={cn(num, "font-semibold")} data-col="total">{usd(l.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="border-t-2 border-[var(--panel-border)] font-semibold" data-billing-totals>
+              <tr>
+                <td className="px-3 py-2" colSpan={3}>Total</td>
+                <td className={num}>{totals.repLeads}</td><td className={num}>{totals.matchLeads}</td><td className={num}>{totals.leads}</td>
+                <td /><td className={num}>{usd(totals.leadBill)}</td>
+                <td className={num}>{totals.appts}</td><td /><td className={num}>{usd(totals.apptBill)}</td>
+                <td className={num}>{usd(totals.lighthouse)}</td><td className={num} data-col="total">{usd(totals.total)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </Card>
+
+      {sheet.costs ? (
+        <Card data-billing-costs>
+          <SectionHeader label={`Cost & profit · ${usd(totals.profit)} profit`} icon={TrendingUp} />
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-sm">
+              <thead className="border-b border-[var(--panel-border)]">
+                <tr>
+                  <th className={cn(head, "text-left")}>Client</th>
+                  <th className={head}>Lead billing</th><th className={head}>Lead cost</th>
+                  <th className={head}>Appt billing</th><th className={head}>Appt cost</th>
+                  <th className={head}>Lighthouse</th><th className={head}>Total billing</th><th className={head}>Total cost</th><th className={head}>Profit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--panel-border)]">
+                {lines.map((l) => (
+                  <tr key={l.clientId} data-billing-cost-line={l.clientId} className={cn(!l.total && !l.cost && "text-muted-foreground")}>
+                    <td className="px-3 py-2 font-medium">{l.client}</td>
+                    <td className={num}>{usd(l.leadBill)}</td><td className={num} data-col="leadCost">{usd(l.leadCost)}</td>
+                    <td className={num}>{usd(l.apptBill)}</td><td className={num} data-col="apptCost">{usd(l.apptCost)}</td>
+                    <td className={num}>{usd(l.lighthouse)}</td>
+                    <td className={cn(num, "font-semibold")}>{usd(l.total)}</td>
+                    <td className={num} data-col="cost">{usd(l.cost)}</td>
+                    <td className={cn(num, "font-semibold", l.profit < 0 && "text-rose-500")} data-col="profit">{usd(l.profit)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t-2 border-[var(--panel-border)] font-semibold">
+                <tr>
+                  <td className="px-3 py-2">Total</td>
+                  <td className={num}>{usd(totals.leadBill)}</td><td className={num}>{usd(totals.leadCost)}</td>
+                  <td className={num}>{usd(totals.apptBill)}</td><td className={num}>{usd(totals.apptCost)}</td>
+                  <td className={num}>{usd(totals.lighthouse)}</td><td className={num}>{usd(totals.total)}</td>
+                  <td className={num}>{usd(totals.cost)}</td><td className={num}>{usd(totals.profit)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <dl className="grid grid-cols-2 gap-px border-t border-[var(--panel-border)] bg-[var(--panel-border)] sm:grid-cols-4" data-billing-summary>
+            {[
+              ["Total billing", totals.total, "total"], ["Total cost", totals.cost, "cost"], ["Profit", totals.profit, "profit"],
+              [`Split (${totals.split}%)`, totals.splitAmount, "split"],
+            ].map(([label, value, key]) => (
+              <div key={key} className="bg-card px-5 py-3" data-billing-sum={key}>
+                <dt className="text-[0.62rem] font-bold uppercase tracking-[0.12em] text-muted-foreground">{label}</dt>
+                <dd className="mt-0.5 text-lg font-semibold tabular-nums">{usd(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      ) : null}
+    </>
+  );
+}
+
+/** The bills saved, to download as they were or delete. */
+function SavedBills({ saved }) {
+  if (saved === null) {
+    return <Card><p className="p-6 text-sm text-muted-foreground" data-billing-missing>Saved bills aren&apos;t set up on the database yet (migration 20270612100000_billing_sheet.sql).</p></Card>;
+  }
+  if (!saved.length) {
+    return <Card><p className="p-6 text-sm text-muted-foreground" data-billing-saved-none>No bills saved yet. Open Monthly bill, pick the days and choose Save bill.</p></Card>;
+  }
+  return (
+    <Card data-billing-saved>
+      <SectionHeader label={`Saved bills · ${saved.length}`} icon={Archive} />
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] text-sm">
+          <thead className="border-b border-[var(--panel-border)]">
+            <tr>
+              <th className={cn(head, "text-left")}>Days</th><th className={cn(head, "text-left")}>Label</th>
+              <th className={head}>Total billing</th><th className={head}>Profit</th><th className={head}>Split</th>
+              <th className={cn(head, "text-left")}>Saved</th><th className={head}><span className="sr-only">Download or delete</span></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--panel-border)]">
+            {saved.map((b) => {
+              const name = `${mediumDate(b.from)} – ${mediumDate(b.to)}`;
+              return (
+                <tr key={b.id} data-billing-saved-row={b.id}>
+                  <td className="whitespace-nowrap px-3 py-2 font-medium">{name}</td>
+                  <td className="px-3 py-2">{b.label || <span className="text-muted-foreground">—</span>}</td>
+                  <td className={num}>{usd(b.totals.total)}</td>
+                  <td className={num}>{b.totals.profit == null ? "—" : usd(b.totals.profit)}</td>
+                  <td className={num}>{b.totals.splitAmount == null ? "—" : `${usd(b.totals.splitAmount)} (${b.totals.split}%)`}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted-foreground">{mediumDate(String(b.savedAt).slice(0, 10))}{b.savedBy ? ` · ${b.savedBy}` : ""}</td>
+                  <td className="px-3 py-2">
+                    <div className="flex items-center justify-end gap-1">
+                      <a href={`/api/billing/sheet?saved=${b.id}`} aria-label={`Download ${name}`} data-billing-saved-download={b.id}
+                        className="rounded p-1 text-muted-foreground hover:bg-primary/10 hover:text-primary"><Download className="size-4" /></a>
+                      <DeleteBill id={b.id} name={name} />
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }
 
 /** A project's line: what it comes to, and (opened) its appointments and leads by name. */
 function ProjectBilling({ row: r, admin }) {
   const { leads, appts, amount } = r.sum;
+  const matched = leads.toBill.filter((l) => l.match).length;
   return (
     <li data-billing-project={r.projectId}>
       <details className="group">
@@ -112,8 +326,9 @@ function ProjectBilling({ row: r, admin }) {
             {admin && r.salesRep ? <span className="ml-2 text-xs text-muted-foreground">{r.salesRep}</span> : null}
           </span>
           <ToneBadge tone={r.plan === "monthly" ? "cyan" : r.plan ? "violet" : "slate"}>{billingLabel(r.plan, r.billing)}{r.stopped ? " · stopped" : ""}</ToneBadge>
-          <span className="w-40 text-sm tabular-nums" data-billing-leads={leads.toBill.length}>
+          <span className="w-48 text-sm tabular-nums" data-billing-leads={leads.toBill.length}>
             {plural(leads.toBill.length, "lead")}{r.leadRate ? <span className="text-muted-foreground"> × {usd(r.leadRate)}</span> : null}
+            {matched ? <span className="text-muted-foreground" data-billing-matched={matched}> · {matched} matched</span> : null}
           </span>
           <span className="w-56 text-sm tabular-nums" data-billing-appts={appts.toBill.length}>
             {plural(appts.toBill.length, "appt")}{r.apptRate ? <span className="text-muted-foreground"> × {usd(r.apptRate)}</span> : null}
@@ -133,11 +348,12 @@ function ProjectBilling({ row: r, admin }) {
                 <span className="shrink-0 text-xs text-muted-foreground">{[a.invalid ? null : statusLabel(a.status), a.producer].filter(Boolean).join(" · ")}</span>
               </>
             )} />
-          <BillingList title="Leads developed" icon={Receipt} items={r.leads} empty="No leads developed in these days."
+          <BillingList title="Leads" icon={Receipt} items={r.leads} empty="No leads developed or matched in these days."
             render={(l) => (
               <>
                 <span className="w-24 shrink-0 tabular-nums text-muted-foreground">{mediumDate(l.on)}</span>
                 <Link href={`/leads/${l.leadId}`} className="min-w-0 flex-1 truncate hover:text-primary hover:underline">{l.name}</Link>
+                {l.match ? <ToneBadge tone="violet">Match</ToneBadge> : null}
               </>
             )} />
           {r.invoices.length ? (
