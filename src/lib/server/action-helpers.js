@@ -110,11 +110,25 @@ export async function requestOrigin() {
 }
 
 /**
+ * Everyday work, not kept in the Activity Log (Sean, Dec 2026: "I don't see why we'd need to keep a log of every
+ * process/lead update… just keep the log of when leads/appts are developed, texts/emails sent, etc? That would
+ * probably keep the list low and relevant"): the lead itself, its calls and appointments keep what changed.
+ * Migration 20270609100000 took the ones already there off.
+ */
+export const ROUTINE_ACTIVITY = new Set([
+  "lead.update", "lead.notes", "lead.coverage", "lead.reminder", "lead.call_back", "lead.file", "lead.text_failed",
+  "appointment.moved", "calendar.block", "calendar.unblock", "calendar.note", "calendar.note_remove",
+  "profile.photo", "profile.photo_remove", "training.reorder",
+]);
+
+/**
  * Record what someone did, for the activity screen. Never blocks or fails the
  * action that triggered it — a lost log line must not cost a saved record.
  * Pass `userId` when the caller already knows it, to save a round trip.
+ * Everyday work (ROUTINE_ACTIVITY) isn't recorded.
  */
 export async function logActivity(supabase, action, { entity, entityId, detail, userId } = {}) {
+  if (ROUTINE_ACTIVITY.has(action)) return;
   try {
     const id = userId ?? (await currentAppUser(supabase))?.id;
     if (!id) return;

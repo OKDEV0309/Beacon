@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 111 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 112 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000, 20270529100000, 20270530100000, 20270531100000, 20270601100000, 20270602100000, 20270603100000, 20270604100000, 20270605100000, 20270606100000, 20270607100000, 20270608100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000, 20270529100000, 20270530100000, 20270531100000, 20270601100000, 20270602100000, 20270603100000, 20270604100000, 20270605100000, 20270606100000, 20270607100000, 20270608100000, 20270609100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -9289,3 +9289,85 @@ update public.delivery_holds h
  where o.id = h.id
    and o.owner is not null
    and h.user_id is distinct from o.owner;
+
+-- ==============================================================================================================
+-- 20270609100000_activity_log_relevant.sql
+-- ==============================================================================================================
+
+-- The Activity Log kept low and relevant (Sean, Dec 2026: "I don't see why we'd need to keep a log of every
+-- process/lead update… What about not logging the recorded a call stuff & just keep the log of when leads/appts are
+-- developed, texts/emails sent, etc? That would probably keep the list low and relevant"; Darcy: "If we use for a
+-- long time, the pagination number could easily reach 100,000").
+--
+-- The app no longer records everyday work (logActivity's ROUTINE_ACTIVITY), and a call only when it develops
+-- something. This does the same to what is there already, and keeps the log to its last 90 days:
+--   1. "Recorded a call" (lead.call): one that developed a lead, set an appointment, or was news of one (confirmed,
+--      rescheduled, cancelled) is kept, as lead.developed, appointment.set or appointment.update; the rest go.
+--   2. Everyday work goes: lead edits, notes, coverage, call-back reminders, policy files added, failed texts,
+--      appointments moved on the calendar, calendar blocks and notes, profile photos, training reordered.
+--   3. Anything older than 90 days goes, now and every night at 03:45 UTC (activity-log-cleanup, where pg_cron is
+--      installed). Sign-ins this month and the last 30 days' usage are unchanged.
+--   4. activity_summary(): Last active is also when they last had Lighthouse open (user_seen, through seen_of()), so
+--      someone whose older entries have gone isn't shown as never active.
+--
+-- Safe to run again.
+
+-- 1. Calls: kept only when they developed something, named for what they did.
+with results as (
+  select name,
+         bool_or(effect = 'appointment') as appt,
+         bool_or(effect in ('confirm', 'not_confirmed', 'appointment_invalid', 'reschedule')) as notice,
+         bool_or(coalesce(delivers, false)) as delivers
+    from public.call_results group by name
+)
+update public.activity_log a
+   set action = case when r.appt then 'appointment.set' when r.notice then 'appointment.update' else 'lead.developed' end
+  from results r
+ where a.action = 'lead.call' and a.detail = r.name and (r.delivers or r.notice);
+delete from public.activity_log where action = 'lead.call';
+
+-- 2. Everyday work.
+delete from public.activity_log
+ where action in ('lead.update', 'lead.notes', 'lead.coverage', 'lead.reminder', 'lead.call_back', 'lead.file',
+                  'lead.text_failed', 'appointment.moved', 'calendar.block', 'calendar.unblock', 'calendar.note',
+                  'calendar.note_remove', 'profile.photo', 'profile.photo_remove', 'training.reorder');
+
+-- 3. The last 90 days, kept so every night.
+delete from public.activity_log where created_at < now() - interval '90 days';
+do $$
+begin
+  if to_regclass('cron.job') is null then
+    raise notice 'pg_cron is not installed: the Activity Log is not cleared each night';
+    return;
+  end if;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'activity-log-cleanup';
+  perform cron.schedule('activity-log-cleanup', '45 3 * * *',
+    $job$delete from public.activity_log where created_at < now() - interval '90 days'$job$);
+end $$;
+
+-- 4. Last active: their latest entry, or when they last had Lighthouse open, whichever is later.
+create or replace function public.activity_summary()
+returns jsonb
+language sql stable set search_path = public as $$
+  select coalesce(jsonb_agg(x order by x->>'last_active' desc nulls last), '[]'::jsonb)
+    from (
+      select jsonb_build_object(
+               'user_id',        u.id,
+               'first_name',     u.first_name,
+               'last_name',      u.last_name,
+               'email',          u.email,
+               'role',           u.role,
+               'logins_month',   count(a.id) filter (where a.action = 'sign_in' and a.created_at >= date_trunc('month', now())),
+               'logins_30d',     count(a.id) filter (where a.action = 'sign_in' and a.created_at >= now() - interval '30 days'),
+               'actions_30d',    count(a.id) filter (where a.action <> 'sign_in' and a.created_at >= now() - interval '30 days'),
+               'last_active',    greatest(max(a.created_at), max(s.seen_at))
+             ) as x
+        from public.users u
+        left join public.activity_log a on a.user_id = u.id
+        -- Read through seen_of(), as the chat does (user_seen itself is read only through it), one person at a time.
+        left join lateral public.seen_of(array[u.id]) s on true
+       group by u.id, u.first_name, u.last_name, u.email, u.role
+    ) t;
+$$;
+
+notify pgrst, 'reload schema';

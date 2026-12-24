@@ -15,6 +15,10 @@ import { createClient } from "@/lib/supabase/server";
 import { schemas } from "@/lib/validate";
 import { getCallListOptions } from "@/features/work/queries";
 
+/** A developing call result's entry in the Activity Log: an appointment set, news of one, else a lead developed. */
+const developedAction = (result) =>
+  result?.effect === "appointment" ? "appointment.set" : APPOINTMENT_NOTICES[result?.effect] ? "appointment.update" : "lead.developed";
+
 // record_call_result() explains what a result needs; show it beside the field.
 const FIELD_FOR = [
   [/Ultimate X-Date/i, "ultimate_xdate"],
@@ -95,7 +99,14 @@ export async function recordCallResult(prevState, formData) {
     return fail(error, field ? { [field]: error.message } : null, values);
   }
 
-  await logActivity(supabase, "lead.call", { entity: "lead", entityId: leadId, detail: data.result });
+  // In the Activity Log only when it develops something (Sean, Dec 2026: "just keep the log of when leads/appts are
+  // developed"): a lead, an appointment set, or news of one; with the business, so the entry says what it was.
+  if (sendsSheet(result)) {
+    const { data: lead } = await supabase.from("leads").select("company_name").eq("id", leadId).maybeSingle();
+    await logActivity(supabase, developedAction(result), {
+      entity: "lead", entityId: leadId, detail: [data.result, lead?.company_name].filter(Boolean).join(" · "),
+    });
+  }
 
   // Confirming or cancelling an appointment: the Client notes written with it (why it was cancelled,
   // what the client should know) go on the lead before its sheet goes out. record_call_result keeps
