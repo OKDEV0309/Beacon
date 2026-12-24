@@ -486,19 +486,22 @@ export function PhoneProvider({ children, tracked = false }) {
   const decline = useCallback(() => finishRing("declined"), [finishRing]);
 
   const ring = useCallback(
-    ({ id = Date.now().toString(36), number, test = false }) => {
+    ({ id = Date.now().toString(36), number, test = false, lead: likely = null }) => {
       // One call at a time: a call coming in during another is left to the line (busy, or its voicemail).
       if (ringingRef.current || call) return;
       const r = { id: String(id), number: dialable(number), test, at: Date.now() };
       ringingRef.current = r;
       setRinging(r);
-      setLead(null);
+      // The lead the caller is likely about, as the line rang it (Sean, Dec 2026: the one they called it on, to click
+      // open); else the number's own lookup names one.
+      setLead(likely?.id ? likely : null);
       setChecked(null);
       setTab("keypad");
       setOpen(true);
       stopRing.current?.();
       stopRing.current = startRingtone();
-      showCallNotification({ id: r.id, title: test ? "Incoming call (test)" : "Incoming call", body: formatDial(r.number) }, () => setOpen(true));
+      const body = [likely?.co, formatDial(r.number)].filter(Boolean).join(" · ");
+      showCallNotification({ id: r.id, title: test ? "Incoming call (test)" : "Incoming call", body }, () => setOpen(true));
       clearTimeout(missTimer.current);
       missTimer.current = setTimeout(() => finishRing("missed"), RING_MS);
     },
@@ -506,7 +509,7 @@ export function PhoneProvider({ children, tracked = false }) {
   );
 
   // Calls coming in on the line (none on the device line; the Twilio line rings here).
-  useEffect(() => line.onIncoming((c) => ring({ id: c.id, number: c.number })), [line, ring]);
+  useEffect(() => line.onIncoming((c) => ring({ id: c.id, number: c.number, lead: c.lead })), [line, ring]);
 
   // Whether calls coming in can ring here (the Twilio line; null on a line that has no say): { receiving, problem }.
   const [receiving, setReceiving] = useState(null);

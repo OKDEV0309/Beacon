@@ -122,6 +122,37 @@ export async function managerFor(db, from) {
 }
 
 /**
+ * The lead a call coming in is likely about (Sean, Dec 2026: "if an incoming call comes in for Jen & it was from a lead
+ * she called earlier in the day, the system could pop up the name of the business… The recording would attach to the
+ * lead too"), for each person it rings: the lead they last called that number on from Lighthouse; else the lead
+ * anyone last called it on; else a lead with that number, the one worked last. Returns
+ * { byUser: Map(user id -> { id, name }), any: { id, name } | null }.
+ */
+export async function leadForCaller(db, from, userIds = []) {
+  const none = { byUser: new Map(), any: null };
+  const number = e164(from);
+  if (!db || !number) return none;
+  const { data: calls } = await db.from("phone_calls").select("user_id, lead_id").eq("direction", "out").eq("number", number)
+    .not("lead_id", "is", null).order("started_at", { ascending: false }).limit(50);
+  const mine = new Map();
+  for (const c of calls ?? []) if (c.user_id && !mine.has(c.user_id)) mine.set(c.user_id, c.lead_id);
+  let anyId = calls?.[0]?.lead_id ?? null;
+  if (!anyId) {
+    const digits = number.slice(2);
+    const { data: lead } = await db.from("leads").select("id").is("deleted_at", null).ilike("search_text", `%${digits}%`)
+      .order("date_last_worked", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).limit(1).maybeSingle();
+    anyId = lead?.id ?? null;
+  }
+  const ids = [...new Set([anyId, ...userIds.map((u) => mine.get(u))].filter(Boolean))];
+  if (!ids.length) return none;
+  // Only leads still on Lighthouse; a deleted one falls back to the call's own.
+  const { data: leads } = await db.from("leads").select("id, company_name").in("id", ids).is("deleted_at", null);
+  const named = new Map((leads ?? []).map((l) => [l.id, { id: l.id, name: String(l.company_name ?? "").slice(0, 120) }]));
+  const any = named.get(anyId) ?? null;
+  return { byUser: new Map(userIds.map((u) => [u, named.get(mine.get(u)) ?? any]).filter(([, l]) => l)), any };
+}
+
+/**
  * A box's greeting, as TwiML: a manager's own recording (played through a link good for ten minutes), else their
  * words or the usual ones in the AI voice; any other box, `fallback`.
  */

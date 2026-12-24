@@ -180,7 +180,10 @@ export async function createTwilioLine() {
     const id = call.parameters.CallSid;
     ringing.set(id, call);
     watch(call, id);
-    onRing.forEach((h) => h({ id, number: call.parameters.From }));
+    // The lead the caller is likely about, as the server rang it (leadForCaller; Sean, Dec 2026).
+    const leadId = Number(call.customParameters?.get?.("leadId")) || null;
+    const lead = leadId ? { id: leadId, co: String(call.customParameters.get("leadName") ?? "") || null } : null;
+    onRing.forEach((h) => h({ id, number: call.parameters.From, lead }));
   });
   // Registered, it rings for calls coming in; calls out work without it.
   device.register().catch((err) => {

@@ -8,7 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { startCallTranscript } from "@/lib/server/call-transcripts";
 import { fullName } from "@/lib/format";
 import { DEFAULT_VOICEMAIL_GREETING, VOICE, boxParam, directoryMatches, extensionDigits, parseBox } from "@/lib/phone-lines";
-import { boxPeople, callerIdFor, cellsOf, greetingFor, lineById, lineOf, linePeople, lineSettings, managerFor, staffByExtension } from "@/lib/server/phone-lines";
+import { boxPeople, callerIdFor, cellsOf, greetingFor, leadForCaller, lineById, lineOf, linePeople, lineSettings, managerFor, staffByExtension } from "@/lib/server/phone-lines";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +82,11 @@ export async function POST(request) {
   // up isn't someone taking the call.
   const statusOf = (dir, userId, leadId = null, cell = false) =>
     ` statusCallback="${xml(`${publicOrigin(request.headers)}${self("status")}&dir=${dir}&user=${userId}${leadId ? `&lead=${leadId}` : ""}${cell ? "&cell=1" : ""}`)}" statusCallbackEvent="initiated ringing${cell ? "" : " answered"} completed" statusCallbackMethod="POST"`;
+  // A person's phone in Lighthouse, ringing with the lead the caller is likely about (leadForCaller; Sean, Dec 2026): its
+  // name pops up with the call, and the call (its recording too) is kept on that lead.
+  const clientOf = (id, lead) => `<Client${statusOf("in", id, lead?.id)}><Identity>${xml(identityOf(id))}</Identity>${lead
+    ? `<Parameter name="leadId" value="${lead.id}"/><Parameter name="leadName" value="${xml(lead.name)}"/>` : ""}</Client>`;
+  const wholeIn = (lead) => new URLSearchParams(`dir=in${lead?.id ? `&lead=${lead.id}` : ""}`);
 
   // A voicemail's words, once Twilio has transcribed them (it can for one up to two minutes long).
   if (step === "notice") return answer(say(RECORDING_NOTICE));
@@ -101,6 +106,14 @@ export async function POST(request) {
     // A cell that ended without "press 1": not answered (its voicemail, at most), however long it was on.
     const unanswered = here.searchParams.get("cell") === "1" && params.CallStatus === "completed" && !(await answeredLeg(admin, params.CallSid));
     await logLeg(admin, unanswered ? { ...params, CallStatus: "no-answer", CallDuration: "0" } : params, here.searchParams);
+    // Taken by someone ringing with a lead of their own (leadForCaller: the one they called that number on): the call
+    // in, as a whole, is on that lead, so its Conversation shows it answered, with its recording.
+    const lead = here.searchParams.get("lead");
+    if (admin && here.searchParams.get("dir") === "in" && params.CallStatus === "in-progress" && /^[1-9]\d{0,17}$/.test(lead ?? "")
+      && /^CA[0-9a-f]{32}$/i.test(params.ParentCallSid ?? "")) {
+      const { error } = await admin.rpc("phone_call_taken_lead", { p_parent: params.ParentCallSid, p_lead: Number(lead) });
+      if (error) console.error("[twilio/voice] call's lead", error.message);
+    }
     return new NextResponse(null, { status: 204 });
   }
   if (step === "screen") {
@@ -143,11 +156,12 @@ export async function POST(request) {
     const ring = admin && ids.length ? (await presentStaff(admin)).filter((id) => ids.includes(id)) : [];
     const cells = admin && ids.length ? (await cellsOf(admin, ids)).slice(0, Math.max(0, MAX_RINGS - ring.length)) : [];
     const anyone = ring.length + cells.length > 0;
-    await logLeg(admin, { ...params, CallStatus: anyone ? "initiated" : "no-answer", CallDuration: "0" }, new URLSearchParams("dir=in"), { whole: true });
+    const leads = anyone ? await leadForCaller(admin, params.From, [...ring, ...cells.map((c) => c.id)]) : { byUser: new Map(), any: null };
+    await logLeg(admin, { ...params, CallStatus: anyone ? "initiated" : "no-answer", CallDuration: "0" }, wholeIn(leads.any), { whole: true });
     if (!anyone) return toVoicemail(b);
-    const clients = ring.map((id) => `<Client${statusOf("in", id)}>${xml(identityOf(id))}</Client>`).join("");
+    const clients = ring.map((id) => clientOf(id, leads.byUser.get(id))).join("");
     const screen = (id) => `${publicOrigin(request.headers)}${self("screen")}&user=${id}${via ? `&line=${via}` : ""}`;
-    const numbers = cells.map((c) => `<Number url="${xml(screen(c.id))}" method="POST"${statusOf("in", c.id, null, true)}>${xml(c.number)}</Number>`).join("");
+    const numbers = cells.map((c) => `<Number url="${xml(screen(c.id))}" method="POST"${statusOf("in", c.id, leads.byUser.get(c.id)?.id, true)}>${xml(c.number)}</Number>`).join("");
     const { notice } = await phoneSettings(admin);
     const timeout = cells.length ? Math.max(seconds, CELL_RING_SECONDS) : seconds;
     return answer(`${notice ? say(RECORDING_NOTICE) : ""}${before}<Dial timeout="${timeout}" answerOnBridge="true" action="${xml(boxed("after", b))}" method="POST">${clients}${numbers}</Dial>`);
@@ -247,9 +261,10 @@ export async function POST(request) {
 
   // A number not listed (the one Twilio number before the lines): everyone with the phone open rings, else voicemail.
   const ring = admin ? await presentStaff(admin) : [];
-  await logLeg(admin, { ...params, CallStatus: ring.length ? "initiated" : "no-answer", CallDuration: "0" }, new URLSearchParams("dir=in"), { whole: true });
+  const leads = ring.length ? await leadForCaller(admin, params.From, ring) : { byUser: new Map(), any: null };
+  await logLeg(admin, { ...params, CallStatus: ring.length ? "initiated" : "no-answer", CallDuration: "0" }, wholeIn(leads.any), { whole: true });
   if (!ring.length) return toVoicemail(null);
-  const clients = ring.map((id) => `<Client${statusOf("in", id)}>${xml(identityOf(id))}</Client>`).join("");
+  const clients = ring.map((id) => clientOf(id, leads.byUser.get(id))).join("");
   // Every call recorded, with its notice: the caller hears it before it rings.
   const { notice } = await phoneSettings(admin);
   return answer(`${notice ? say(RECORDING_NOTICE) : ""}<Dial timeout="${RING_SECONDS}" answerOnBridge="true" action="${xml(self("after"))}" method="POST">${clients}</Dial>`);

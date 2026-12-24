@@ -93,7 +93,7 @@ try {
   check("answers with the insurance office greeting, waiting for an extension", first.text.includes(`action="/api/twilio/voice?step=ext&amp;line=${attendantId}"`) && /Thank you for calling the insurance office/.test(first.text), first.text);
   check("…in the AI voice", /voice="Polly\.Joanna-Neural"/.test(first.text));
   const sean = await twilio("?step=ext", { CallSid: CALL(), From: "+14145550001", To: ATTENDANT, Digits: "7101" });
-  check("an extension rings that manager where they have the phone open", sean.text.includes(`<Client`) && sean.text.includes(">lh_2</Client>") && /timeout="30"/.test(sean.text)
+  check("an extension rings that manager where they have the phone open", sean.text.includes(`<Client`) && sean.text.includes("<Identity>lh_2</Identity>") && /timeout="30"/.test(sean.text)
     && sean.text.includes("step=after&amp;box=user-2"), sean.text);
   const mike = await twilio("?step=ext", { CallSid: CALL(), From: "+14145550001", To: ATTENDANT, Digits: "7102" });
   check("…not there: straight to their voicemail, their words in the AI voice", mike.text.includes("Mike here, leave it at the beep.") && /<Record[^>]*box=user-3/.test(mike.text), mike.text);
@@ -123,7 +123,7 @@ try {
 
   section("A line for chosen people (Signature Marketing)");
   const main = await twilio("", { CallSid: CALL(), From: "+14145550002", To: MAIN });
-  check("rings those of them with the phone open", main.text.includes(">lh_2</Client>") && !main.text.includes(">lh_3</Client>") && main.text.includes(`box=line-${mainId}`), main.text);
+  check("rings those of them with the phone open", main.text.includes("<Identity>lh_2</Identity>") && !main.text.includes("<Identity>lh_3</Identity>") && main.text.includes(`box=line-${mainId}`), main.text);
   sql(`delete from public.phone_presence where user_id = ${SEAN}`);
   const mainNone = await twilio("", { CallSid: CALL(), From: "+14145550002", To: MAIN });
   check("…nobody there: its voicemail, which goes to them", new RegExp(`<Record[^>]*box=line-${mainId}`).test(mainNone.text), mainNone.text);
@@ -138,12 +138,12 @@ try {
     && sig.text.includes(`step=ext&amp;line=${sigId}`), sig.text);
   const ext = (digits, extra = "") => twilio(`?step=ext&line=${sigId}${extra}`, { CallSid: CALL(), From: "+14145550003", To: SIGNATURE, Digits: digits });
   const seanExt = await ext("7101");
-  check("its people's extensions ring them", seanExt.text.includes(">lh_2</Client>") && seanExt.text.includes("box=user-2"), seanExt.text);
+  check("its people's extensions ring them", seanExt.text.includes("<Identity>lh_2</Identity>") && seanExt.text.includes("box=user-2"), seanExt.text);
   const rachelExt = await ext("7103");
   check("…another manager's extension isn't on it: said so, one more try", rachelExt.text.includes("no one has that extension or name") && !rachelExt.text.includes("<Dial")
     && rachelExt.text.includes(`step=ext&amp;line=${sigId}&amp;try=2`) && rachelExt.text.includes("Signature Marketing"), rachelExt.text);
   const byName = await ext("348");
-  check("the first three letters of a last name: that person (Fitzgerald)", byName.text.includes("Connecting you to Sean Fitzgerald.") && byName.text.includes(">lh_2</Client>"), byName.text);
+  check("the first three letters of a last name: that person (Fitzgerald)", byName.text.includes("Connecting you to Sean Fitzgerald.") && byName.text.includes("<Identity>lh_2</Identity>"), byName.text);
   const mikeByName = await ext("773");
   check("…Preston, not there: straight to his voicemail", /<Record[^>]*box=user-3/.test(mikeByName.text), mikeByName.text);
   const nobody = await ext("");
@@ -158,7 +158,7 @@ try {
   check("…asking them to press 1, naming the line", cell.text.includes(`step=screen&amp;user=3&amp;line=${sigId}"`), cell.text);
   check("…ringing long enough to answer and press it", /<Dial timeout="40"/.test(cell.text), cell.text);
   const mainCell = await twilio("", { CallSid: CALL(), From: "+14145550002", To: MAIN });
-  check("…a line that rings them: the browser that's open and the cell", mainCell.text.includes(">lh_2</Client>") && mainCell.text.includes(`>${MIKE_CELL}</Number>`), mainCell.text);
+  check("…a line that rings them: the browser that's open and the cell", mainCell.text.includes("<Identity>lh_2</Identity>") && mainCell.text.includes(`>${MIKE_CELL}</Number>`), mainCell.text);
   const screenUrl = `?step=screen&user=${MIKE}&line=${sigId}`;
   const leg = CALL();
   const screen = await twilio(screenUrl, { CallSid: leg, From: "+14145550003", To: MIKE_CELL });
@@ -195,7 +195,25 @@ try {
   check("…a DB dev project's lead: the area code its Project Info shows (its appointment project's), not its own old phone", fed.text.includes(`callerId="${LOCAL}"`), fed.text);
   sql(`insert into public.phone_calls (call_sid, user_id, direction, number, status, started_at) values ('${CALL()}', ${SEAN}, 'out', '+17155557777', 'completed', now())`);
   const back = await twilio("", { CallSid: CALL(), From: "+17155557777", To: LOCAL });
-  check("called back on it: rings the manager who last called that number", back.text.includes(">lh_2</Client>") && back.text.includes("box=user-2"), back.text);
+  check("called back on it: rings the manager who last called that number", back.text.includes("<Identity>lh_2</Identity>") && back.text.includes("box=user-2"), back.text);
+  // Sean, Dec 2026: "if an incoming call comes in for Jen & it was from a lead she called earlier in the day, the system
+  // could pop up the name of the business… The recording would attach to the lead too".
+  sql(`insert into public.phone_calls (call_sid, user_id, direction, number, status, started_at, lead_id) values ('${CALL()}', ${SEAN}, 'out', '+17155557777', 'completed', now(), ${lead})`);
+  const namedSid = CALL();
+  const named = await twilio("", { CallSid: namedSid, From: "+17155557777", To: LOCAL });
+  const leadName = sql(`select company_name from public.leads where id = ${lead}`);
+  check("…ringing with the lead he called that number on: its id and name, for the phone to pop up",
+    named.text.includes(`<Parameter name="leadId" value="${lead}"/>`) && named.text.includes(`<Parameter name="leadName" value="${leadName.replace(/&/g, "&amp;")}"/>`), named.text);
+  check("…his leg of the call kept on that lead (so its recording is too)", /<Client statusCallback="[^"]*lead=\d+/.test(named.text) && named.text.includes(`lead=${lead}`), named.text);
+  check("…and the call itself", sql(`select lead_id from public.phone_calls where call_sid = '${namedSid}'`) === String(lead));
+  // Answered by someone who rang with another lead (theirs, called on that number): the call, as a whole, is on theirs.
+  const other = Number(sql(`insert into public.leads (company_name, project_id, stage) values (${lit(`${TAG} Other Lead`)}, ${project}, 'appt') returning id`));
+  workedLeads.push(other);
+  const legSid = CALL();
+  await twilio(`?step=status&dir=in&user=${SEAN}&lead=${other}`, { CallSid: legSid, ParentCallSid: namedSid, From: "+17155557777", To: `client:lh_${SEAN}`, CallStatus: "in-progress", CallDuration: "0" });
+  check("…taken by someone ringing with another lead: the call is on theirs", sql(`select lead_id from public.phone_calls where call_sid = '${namedSid}'`) === String(other)
+    && sql(`select lead_id from public.phone_calls where call_sid = '${legSid}'`) === String(other),
+    sql(`select coalesce(json_agg(json_build_object('sid', call_sid, 'parent', parent_sid, 'user', user_id, 'lead', lead_id, 'status', status)), '[]') from public.phone_calls where call_sid in ('${namedSid}', '${legSid}')`) + ` other=${other}`);
   const stranger = await twilio("", { CallSid: CALL(), From: "+19205550000", To: LOCAL });
   check("…a number nobody called: the managers' greeting", /<Gather[^>]*step=ext/.test(stranger.text), stranger.text);
 
@@ -212,7 +230,8 @@ try {
   check("…a wrong extension twice: the same manager", /<Record[^>]*box=user-3/.test(wrongTwice.text), wrongTwice.text);
   sql(`insert into public.phone_calls (call_sid, user_id, direction, number, status, started_at) values ('${CALL()}', ${SEAN}, 'out', '+19205550188', 'completed', now())`);
   const calledOut = await twilio("", { CallSid: CALL(), From: "+19205550188", To: LOCAL });
-  check("…a manager who called that number out comes first", calledOut.text.includes(">lh_2</Client>") && calledOut.text.includes("box=user-2"), calledOut.text);
+  check("…a manager who called that number out comes first", calledOut.text.includes("<Identity>lh_2</Identity>") && calledOut.text.includes("box=user-2"), calledOut.text);
+  check("…ringing with the lead that has that number, called from no lead", calledOut.text.includes(`<Parameter name="leadId" value="${worked}"/>`) && calledOut.text.includes(`${TAG} Worked Lead`), calledOut.text);
 
   section("Who may play a voicemail");
   const browser = await launchBrowser();
