@@ -1,3 +1,4 @@
+import Link from "@/components/shared/intent-link";
 import { Wallet } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import SectionHeader from "@/components/shared/section-header";
@@ -87,6 +88,20 @@ export default function FundingCard({ funding, rates, today, projectId }) {
   );
 }
 
+/**
+ * A payment's invoice (Sean, Dec 2026, Billing phase 2): the invoice it is, or the one made for an installment; for an
+ * installment still owed without one, a link to make it ("created based on the upcoming installment that's due").
+ */
+function InvoiceLink({ payment: p }) {
+  if (p.invoiceId && p.kind !== "invoice") {
+    return <Link href={`/billing/invoices/${p.invoiceId}`} className="ml-2 text-xs font-normal text-primary hover:underline" data-payment-invoice={p.invoiceId}>Invoice #{p.invoiceNumber}</Link>;
+  }
+  if (p.kind === "installment" && p.id && !p.paidAt && !p.removedAt) {
+    return <Link href={`/billing/invoices/new?payment=${p.id}`} className="ml-2 text-xs font-normal text-primary hover:underline" data-payment-make-invoice={p.id}>Make invoice</Link>;
+  }
+  return null;
+}
+
 /** Payments, one a row: what, when, what it covers, how much, and their buttons. Overdue ones in red. */
 export function PaymentList({ payments, reminders, today, extra }) {
   return (
@@ -97,7 +112,7 @@ export function PaymentList({ payments, reminders, today, extra }) {
           <div key={p.id ?? `${p.projectId}-${p.period}`} data-payment={p.id ?? undefined} data-payment-accruing={p.kind === "accruing" ? p.projectId : undefined} data-payment-late={late || undefined} data-payment-removed={p.removedAt ? "" : undefined}
             className={cn("flex flex-wrap items-center justify-between gap-3 px-5 py-3", p.removedAt && "opacity-60")}>
             <div className={cn("min-w-0", p.removedAt && "line-through decoration-muted-foreground/60")}>
-              <div className="text-sm font-medium">{p.label}{extra ? extra(p) : null}</div>
+              <div className="text-sm font-medium">{p.label}{extra ? extra(p) : null}<InvoiceLink payment={p} /></div>
               <div className="text-xs text-muted-foreground">
                 <span className={cn(late && "font-semibold text-rose-500")}>
                   {p.kind === "accruing" ? `So far · period runs through ${formatIso(p.periodTo, "medium")} · due ${formatIso(p.due, "medium")}`

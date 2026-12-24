@@ -93,7 +93,7 @@ try {
     const sum = (n) => document.querySelector('[data-billing-sum="' + n + '"] dd')?.textContent.trim() ?? null;
     return { text: r.innerText.replace(/\\s+/g, ' '), rep: c('rep'), match: c('match'), leads: c('leads'), leadBill: c('leadBill'), appts: c('appts'),
       apptBill: c('apptBill'), lighthouse: c('lighthouse'), total: c('total'), pay: r.querySelector('[data-billing-payment]')?.value ?? null,
-      leadCost: kc('leadCost'), apptCost: kc('apptCost'), cost: kc('cost'), profit: kc('profit'), split: sum('split'), splitLabel: document.querySelector('[data-billing-sum="split"] dt')?.textContent ?? null }; })()`), { timeout: 15000 });
+      leadCost: kc('leadCost'), matchBill: kc('matchBill'), apptCost: kc('apptCost'), cost: kc('cost'), profit: kc('profit'), split: sum('split'), splitLabel: document.querySelector('[data-billing-sum="split"] dt')?.textContent ?? null }; })()`), { timeout: 15000 });
   const billUrl = `/billing?view=bill&from=${FROM}&to=${TO}&rep=all&client=${company}`;
   await admin.go(billUrl, 6000);
   const b = await line(admin);
@@ -102,6 +102,7 @@ try {
     b?.leadBill === "$30.00" && b?.appts === "2" && b?.apptBill === "$140.00" && b?.lighthouse === "$50.00" && b?.total === "$220.00", JSON.stringify(b));
   check("the contact", /Pat Contact/.test(b?.text ?? ""), b?.text);
   check("cost: the lead pay, and all the appointment's pay", b?.leadCost === "$8.00" && b?.apptCost === "$35.00" && b?.cost === "$43.00" && b?.profit === "$177.00", JSON.stringify(b));
+  check("match lead billing: the match lead at the lead rate", b?.matchBill === "$15.00", JSON.stringify(b));
   check("the 50% split, to start with", b?.split === "$88.50" && /50%/.test(b?.splitLabel ?? ""), JSON.stringify(b));
   await admin.go(`${billUrl}&split=40`, 6000);
   check("…another share picked", (await line(admin))?.split === "$70.80");

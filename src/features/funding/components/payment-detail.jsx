@@ -45,6 +45,18 @@ export default function PaymentDetail({ payment: p }) {
   const count = (kind, list) => list.filter((i) => i.kind === kind).length;
   const other = Math.round((Number(p.amount) - Number(p.fees || 0) - Number(p.select || 0)) * 100) / 100;
 
+  // An invoice's payment: the amount opens the invoice itself (Sean, Dec 2026, Billing phase 2).
+  if (p.kind === "invoice" && p.invoiceId) {
+    return (
+      <Link href={`/billing/invoices/${p.invoiceId}`} data-payment-amount data-payment-detail={p.id} title="Open the invoice"
+        className={cn("rounded-md border px-2.5 py-1 text-sm font-semibold tabular-nums transition-colors",
+          p.paidAt ? "border-[var(--panel-border)] text-muted-foreground hover:bg-muted"
+            : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300")}>
+        {usd(p.amount)}
+      </Link>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpen}>
       <DialogTrigger asChild>

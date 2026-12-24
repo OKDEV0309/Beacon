@@ -27,7 +27,7 @@ const TYPES = [
   { value: "production", label: "Production (billed for what we produce)" },
   { value: "installments", label: "Installments & paid in advance" },
 ];
-const isProduction = (p) => p.kind === "monthly" || p.kind === "accruing";
+const isProduction = (p) => p.kind === "monthly" || p.kind === "accruing" || p.kind === "invoice";
 
 /**
  * Payments Due (client, Nov 2026: Program Funding): the payments of the clients a Sales Rep

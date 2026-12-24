@@ -32,6 +32,9 @@ const ACTION_LABEL = {
   "lead.results": "Changed call results in bulk",
   "lead.removed": "Took names off a client's lists",
   "project.renew": "Renewed a project",
+  "invoice.create": "Made an invoice",
+  "invoice.update": "Changed an invoice",
+  "invoice.void": "Voided an invoice",
   "client.removal_forgotten": "Took a name off a client's removal list",
   // Before Dec 2026 every call; now only the ones that develop something (below).
   "lead.call": "Recorded a call",

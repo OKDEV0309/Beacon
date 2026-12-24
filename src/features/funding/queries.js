@@ -8,6 +8,8 @@ import { one } from "@/lib/server/query-helpers";
 const payment = (r) => ({
   id: r.id, projectId: r.project_id, kind: r.kind, seq: r.seq, period: r.period, label: r.label, due: r.due_date, amount: Number(r.amount),
   leads: r.leads, appts: r.appts, fees: Number(r.fees), select: Number(r.select_fee ?? 0), paidAt: r.paid_at, removedAt: r.removed_at ?? null, repRemindedAt: r.rep_reminded_at, clientRemindedAt: r.client_reminded_at,
+  // Its invoice (Sean, Dec 2026, Billing phase 2): an invoice's own payment, or the one made for an installment.
+  invoiceId: r.invoice_id ?? null, invoiceNumber: r.invoice_number ?? null,
 });
 
 /**
@@ -36,8 +38,16 @@ export async function getProjectFunding(projectId) {
     supabase.from("projects").select("company:companies(id, payment_reminders)").eq("id", projectId).maybeSingle(),
   ]);
   if (error) return null;
+  // Each payment's invoice: its own (an invoice's payment), or the one made for an installment. None before migration 20270613.
+  const { data: invoices } = await supabase.from("invoices").select("id, number, payment_id").eq("project_id", projectId).is("voided_at", null);
+  const ofPayment = new Map((invoices ?? []).filter((i) => i.payment_id).map((i) => [i.payment_id, i]));
+  const byId = new Map((invoices ?? []).map((i) => [i.id, i]));
+  const withInvoice = (rows ?? []).map((r) => {
+    const inv = (r.invoice_id && byId.get(r.invoice_id)) || ofPayment.get(r.id) || null;
+    return payment({ ...r, invoice_id: inv?.id ?? null, invoice_number: inv?.number ?? null });
+  });
   // Whether the client takes payment reminders (its page's switch).
-  return { plan: plan ?? null, payments: (rows ?? []).map(payment), reminders: Boolean(one(project?.company)?.payment_reminders) };
+  return { plan: plan ?? null, payments: withInvoice, reminders: Boolean(one(project?.company)?.payment_reminders) };
 }
 
 /**

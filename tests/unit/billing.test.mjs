@@ -59,12 +59,19 @@ const bravo = sheet.lines.find((l) => l.clientId === 2);
 check("a line a client: production clients, the one with nothing produced too, not stopped or installments",
   sheet.lines.map((l) => l.client).join(",") === "Bravo Insurance,Harbor Agency,Quiet Agency", sheet.lines.map((l) => l.client).join(","));
 check("rep leads and match leads apart, invalid and billed-before left out", cap.repLeads === 2 && cap.matchLeads === 3 && cap.leads === 5, JSON.stringify(cap));
+check("match lead billing (Sean's FillLeadBill): the match leads at the lead rate", cap.matchBill === 45 && sheet.totals.matchBill === 45, `${cap.matchBill} ${sheet.totals.matchBill}`);
 check("lead bill: 5 × $15; appointments 3 × $75", cap.leadBill === 75 && cap.leadRate === 15 && cap.appts === 3 && cap.apptBill === 225 && cap.apptRate === 75, JSON.stringify(cap));
 check("contact and payment type", cap.contact === "Pat Contact" && paymentTypeLabel(cap.paymentType) === "ACH" && paymentTypeLabel(null) === "");
 check("costs: the pay on what's billed only", cap.leadCost === 16 && cap.apptCost === 80 && cap.cost === 96 && cap.total === 300 && cap.profit === 204, JSON.stringify(cap));
 check("two lead rates: the rate is mixed, the bill each at its own", bravo.leadRate === null && bravo.leadBill === 31 && bravo.lighthouse === 50 && bravo.total === 81, JSON.stringify(bravo));
 check("totals, profit and a 50% split", sheet.totals.total === 381 && sheet.totals.cost === 112 && sheet.totals.profit === 269 && sheet.totals.splitAmount === 134.5
   && sheet.totals.leads === 7 && sheet.totals.matchLeads === 3 && sheet.totals.lighthouse === 50, JSON.stringify(sheet.totals));
+// Sean (Dec 2026): a cost with no billing beside it, the project's rate not set: said so on the client's line.
+const unrated = billingSheet({ rows: [{ clientId: 9, client: "No Rate Agency", projectId: 90, project: "No Rate DB", leadRate: 0, apptRate: 0, leads: [{ cost: 8 }], appts: [{ cost: 40 }] }], clients: [] });
+const nr = unrated.lines[0];
+check("billed at no rate: $0 billed, the cost still counted, and the missing rates named",
+  nr.leadBill === 0 && nr.leadCost === 8 && nr.apptCost === 40 && nr.noRate.map((n) => `${n.project}:${n.kind}`).join() === "No Rate DB:lead,No Rate DB:appointment", JSON.stringify(nr));
+check("…none named when the rates are set", cap.noRate.length === 0 && bravo.noRate.length === 0);
 const noCosts = billingSheet({ rows: projects, clients, costs: false });
 check("without the costs (not an administrator): none shown, nor profit", noCosts.costs === false && noCosts.lines.every((l) => l.cost === null && l.profit === null) && noCosts.totals.profit === null);
 check("…and its spreadsheet has the Bill sheet alone", billingWorkbook(noCosts).length === 1 && billingWorkbook(sheet).length === 2);
@@ -86,7 +93,7 @@ z=zipfile.ZipFile(sys.argv[1]); bad=z.testzip(); assert bad is None, bad
 for n in z.namelist():
     if n.endswith('.xml') or n.endswith('.rels'): m.parseString(z.read(n))
 w=z.read('xl/workbook.xml').decode(); s1=z.read('xl/worksheets/sheet1.xml').decode(); s2=z.read('xl/worksheets/sheet2.xml').decode()
-print('Bill' in w and 'Cost &amp; profit' in w, 'Harbor Agency' in s1 and 'Match leads' in s1, 'Split (50%)' in s2 and '<v>134.5</v>' in s2)`;
+print('Bill' in w and 'Cost &amp; profit' in w, 'Harbor Agency' in s1 and 'Match leads' in s1, 'Split (50%)' in s2 and '<v>134.5</v>' in s2 and 'Match lead billing' in s2)`;
   const out = execFileSync("python3", ["-I", "-c", py, file]).toString().trim();
   check("…whole, its XML well formed, both sheets with the bill and the split", out === "True True True", out);
 } catch (err) {

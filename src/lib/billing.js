@@ -88,7 +88,8 @@ const oneRate = (rates) => (new Set(rates).size === 1 ? rates[0] : null);
  *   costs    whether to show the costs (an administrator: billing_rows() gives them no one else)
  * Per client: rep leads (developed by our people), match leads (the Match Tool's), each valid and not billed before,
  * at the projects' lead rates; appointments held, at the appointment rates; the Lighthouse fee; the total. With the
- * costs (an administrator's: what each was paid out; null for anyone else), the total cost and the profit.
+ * costs (an administrator's: what each was paid out; null for anyone else), the total cost and the profit; and what the
+ * match leads bill (Sean's FillLeadBill: "MatchLeads x Lead rate… we don't have any 'cost' associated with MatchLeads").
  */
 export function billingSheet({ rows = [], clients = [], type = "production", split = 50, costs = true }) {
   const byClient = new Map();
@@ -97,7 +98,7 @@ export function billingSheet({ rows = [], clients = [], type = "production", spl
       const c = clients.find((x) => x.clientId === id);
       byClient.set(id, {
         clientId: id, client: c?.client ?? name ?? "—", contact: c?.contact ?? null, paymentType: c?.paymentType ?? null,
-        repLeads: 0, matchLeads: 0, leadRates: [], leadBill: 0, appts: 0, apptRates: [], apptBill: 0,
+        repLeads: 0, matchLeads: 0, leadRates: [], leadBill: 0, matchBill: 0, noRate: [], appts: 0, apptRates: [], apptBill: 0,
         lighthouse: cents(c?.lighthouse), leadCost: 0, apptCost: 0, costKnown: costs,
       });
     }
@@ -111,9 +112,14 @@ export function billingSheet({ rows = [], clients = [], type = "production", spl
     l.matchLeads += leads.filter((x) => x.match).length;
     if (leads.length) l.leadRates.push(s.leadRate);
     l.leadBill += leads.length * cents(s.leadRate);
+    // Sean's FillLeadBill (Dec 2026): the match leads at the lead rate, apart, as they cost nothing.
+    l.matchBill += leads.filter((x) => x.match).length * cents(s.leadRate);
     l.appts += appts.length;
     if (appts.length) l.apptRates.push(s.apptRate);
     l.apptBill += appts.length * cents(s.apptRate);
+    // Billed at no rate (Sean, Dec 2026: a cost with no billing beside it): the project's billing rate isn't set.
+    if (leads.length && !cents(s.leadRate)) l.noRate.push({ projectId: r.projectId, project: r.project, kind: "lead" });
+    if (appts.length && !cents(s.apptRate)) l.noRate.push({ projectId: r.projectId, project: r.project, kind: "appointment" });
     for (const x of [...leads, ...appts]) if (x.cost == null) l.costKnown = false;
     l.leadCost += leads.reduce((n, x) => n + cents(x.cost), 0);
     l.apptCost += appts.reduce((n, x) => n + cents(x.cost), 0);
@@ -129,8 +135,8 @@ export function billingSheet({ rows = [], clients = [], type = "production", spl
     return {
       clientId: l.clientId, client: l.client, contact: l.contact, paymentType: l.paymentType,
       repLeads: l.repLeads, matchLeads: l.matchLeads, leads: l.repLeads + l.matchLeads,
-      leadRate: oneRate(l.leadRates), leadBill: fromCents(l.leadBill), appts: l.appts, apptRate: oneRate(l.apptRates), apptBill: fromCents(l.apptBill),
-      lighthouse: fromCents(l.lighthouse), total: fromCents(total),
+      leadRate: oneRate(l.leadRates), leadBill: fromCents(l.leadBill), matchBill: fromCents(l.matchBill), appts: l.appts, apptRate: oneRate(l.apptRates), apptBill: fromCents(l.apptBill),
+      lighthouse: fromCents(l.lighthouse), total: fromCents(total), noRate: l.noRate,
       leadCost: l.costKnown ? fromCents(l.leadCost) : null, apptCost: l.costKnown ? fromCents(l.apptCost) : null,
       cost: l.costKnown ? fromCents(cost) : null, profit: l.costKnown ? fromCents(total - cost) : null,
     };
@@ -143,7 +149,7 @@ export function billingSheet({ rows = [], clients = [], type = "production", spl
   return {
     lines,
     totals: {
-      repLeads: count("repLeads"), matchLeads: count("matchLeads"), leads: count("leads"), leadBill: sum("leadBill"),
+      repLeads: count("repLeads"), matchLeads: count("matchLeads"), leads: count("leads"), leadBill: sum("leadBill"), matchBill: sum("matchBill"),
       appts: count("appts"), apptBill: sum("apptBill"), lighthouse: sum("lighthouse"), total: sum("total"),
       leadCost: costKnown ? sum("leadCost") : null, apptCost: costKnown ? sum("apptCost") : null, cost: costKnown ? sum("cost") : null,
       profit, split: pct, splitAmount: profit == null ? null : fromCents(Math.round((cents(profit) * pct) / 100)),
@@ -183,19 +189,19 @@ export function billingWorkbook(sheet) {
   if (!sheet.costs) return [bill];
   const cost = {
     name: "Cost & profit",
-    widths: [34, 13, 12, 13, 12, 12, 14, 12, 12],
+    widths: [34, 13, 12, 14, 13, 12, 12, 14, 12, 12],
     rows: [
-      ["Client", "Lead billing", "Lead cost", "Appt billing", "Appt cost", "Lighthouse", "Total billing", "Total cost", "Profit"].map(bold),
-      ...lines.map((l) => [l.client, usdCell(l.leadBill), usdCell(l.leadCost), usdCell(l.apptBill), usdCell(l.apptCost), usdCell(l.lighthouse),
+      ["Client", "Lead billing", "Lead cost", "Match lead billing", "Appt billing", "Appt cost", "Lighthouse", "Total billing", "Total cost", "Profit"].map(bold),
+      ...lines.map((l) => [l.client, usdCell(l.leadBill), usdCell(l.leadCost), usdCell(l.matchBill), usdCell(l.apptBill), usdCell(l.apptCost), usdCell(l.lighthouse),
         usdCell(l.total, true), usdCell(l.cost), usdCell(l.profit)]),
       [],
-      [bold("Total"), usdCell(totals.leadBill, true), usdCell(totals.leadCost, true), usdCell(totals.apptBill, true), usdCell(totals.apptCost, true),
+      [bold("Total"), usdCell(totals.leadBill, true), usdCell(totals.leadCost, true), usdCell(totals.matchBill, true), usdCell(totals.apptBill, true), usdCell(totals.apptCost, true),
         usdCell(totals.lighthouse, true), usdCell(totals.total, true), usdCell(totals.cost, true), usdCell(totals.profit, true)],
       [],
-      [null, null, null, null, null, bold("Total billing"), usdCell(totals.total)],
-      [null, null, null, null, null, bold("Total cost"), usdCell(totals.cost)],
-      [null, null, null, null, null, bold("Profit"), usdCell(totals.profit)],
-      [null, null, null, null, null, bold(`Split (${totals.split}%)`), usdCell(totals.splitAmount, true)],
+      [null, null, null, null, null, null, bold("Total billing"), usdCell(totals.total)],
+      [null, null, null, null, null, null, bold("Total cost"), usdCell(totals.cost)],
+      [null, null, null, null, null, null, bold("Profit"), usdCell(totals.profit)],
+      [null, null, null, null, null, null, bold(`Split (${totals.split}%)`), usdCell(totals.splitAmount, true)],
     ],
   };
   return [bill, cost];

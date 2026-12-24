@@ -1,7 +1,7 @@
 import Link from "@/components/shared/intent-link";
 import { BackLink } from "@/components/layout/screen-trail";
 import { notFound } from "next/navigation";
-import { FolderKanban, Target, CalendarCheck, Percent, Palette, UserX } from "lucide-react";
+import { FileText, FolderKanban, Target, CalendarCheck, Percent, Palette, UserX } from "lucide-react";
 import Topbar from "@/components/layout/topbar";
 import ToneBadge from "@/components/shared/tone-badge";
 import StatTile from "@/components/shared/stat-tile";
@@ -35,6 +35,9 @@ import { getCurrentUser } from "@/lib/server/session";
 import { currentTerm } from "@/lib/signature-select";
 import { listClientRemovals } from "@/features/removals/queries";
 import RemovalList from "@/features/removals/components/removal-list";
+import { getClientInvoices } from "@/features/billing/invoices";
+import { invoiceName } from "@/lib/invoice";
+import { usd } from "@/lib/funding";
 
 export const dynamic = "force-dynamic";
 // Deleting a client takes its projects' names with it: thousands, on a big list (Dec 2026).
@@ -65,7 +68,7 @@ export default async function ClientProfile({ params, searchParams }) {
   // The client calendar: every project's appointments together. A lead project's calendar is its appointment project's:
   // when that leaves one, time is blocked out and noted on it here.
   const calendars = [...new Set(clientProjects.map((p) => p.raw?.appt_project_id ?? p.id))];
-  const [stats, results, pipeline, sales, removals] = await Promise.all([
+  const [stats, results, pipeline, sales, removals, invoices] = await Promise.all([
     getLeadStats({ companyId: c.id }),
     // As the client's own dashboard has them (Sean, Oct 2026): how their appointments turned out, and what is coming up.
     getClientDashboard({ companyId: c.id }).then((d) => d.results),
@@ -74,6 +77,8 @@ export default async function ClientProfile({ params, searchParams }) {
     getClientSales({ companyId: c.id, projectId: /^[1-9]\d{0,17}$/.test(sp?.sp ?? "") ? sp.sp : null, ...salesRangeOf(sp) }),
     // Names left off this client's lists (Oct 2026), kept out of the lists pulled for them later.
     listClientRemovals(c.id),
+    // Its invoices (Sean, Dec 2026: "saved on the client record"): those who see its funding (an administrator; its Sales Rep).
+    ["admin", "manager"].includes(me?.role) ? getClientInvoices(c.id).catch(() => null) : null,
   ]);
   const s = stats.total;
   // Its Signature Select's end (Sean, Nov 2026), not the old End date.
@@ -196,6 +201,21 @@ export default async function ClientProfile({ params, searchParams }) {
             ))}
           </div>
         </Card>
+
+        {invoices?.length ? (
+          <Card data-client-invoices>
+            <SectionHeader label={`Invoices · ${invoices.length}`} icon={FileText} href={`/billing?view=invoices&client=${c.id}&rep=all`} action="Billing" />
+            <div className="divide-y divide-[var(--panel-border)]">
+              {invoices.map((i) => (
+                <Link key={i.id} href={`/billing/invoices/${i.id}`} data-list-row data-client-invoice={i.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm${i.voided ? " text-muted-foreground line-through" : ""}`}>
+                  <span className="font-medium">{invoiceName(i.number)} <span className="ml-1 text-xs font-normal text-muted-foreground">{i.project} · {mediumDate(i.invoiceDate)}{i.voided ? " · void" : ""}</span></span>
+                  <span className="font-semibold tabular-nums">{usd(i.total)}</span>
+                </Link>
+              ))}
+            </div>
+          </Card>
+        ) : null}
 
         {/* What the client records from our appointments, as they see it (Sean, Oct 2026). */}
         <SalePipeline sales={sales} companyId={c.id} thisMonth={Number(today.slice(5, 7))} params={sp} />
