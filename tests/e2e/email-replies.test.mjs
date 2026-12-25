@@ -6,11 +6,12 @@
  * told in Lighthouse and sent a copy (replying to it goes to the prospect). The same reply twice is kept
  * once; an unsigned one is turned away; the Emails tab shows the reply.
  *
- * Needs the app started with:
- *   RESEND_API_KEY=re_test RESEND_API_URL=http://127.0.0.1:4813 INBOUND_REPLY_DOMAIN=reply.lighthouse-replies.net
- *   RESEND_WEBHOOK_SECRET=whsec_bGlnaHRob3VzZS1lMmUtc2VjcmV0LTAxMjM0NTY3ODkwMQ==
+ * Needs the app started with RESEND_API_URL=http://127.0.0.1:4813 (this test's stand-in), any RESEND_API_KEY,
+ * INBOUND_REPLY_DOMAIN=reply.lighthouse-replies.net and a made-up RESEND_WEBHOOK_SECRET (whsec_ and base64), all
+ * from a local env file (never .env.local, whose keys are the live ones); and the test run with that same
+ * RESEND_WEBHOOK_SECRET in its environment, to sign the webhooks with:
  *
- *   node tests/run.mjs tests/e2e/email-replies.test.mjs
+ *   . <local env file> && node tests/run.mjs tests/e2e/email-replies.test.mjs
  */
 import { createServer } from "node:http";
 import { createHmac } from "node:crypto";
@@ -20,7 +21,12 @@ import { launchBrowser } from "../support/browser.mjs";
 import { APP_URL } from "../support/env.mjs";
 
 const PORT = Number(process.env.TEST_RESEND_PORT ?? 4813);
-const SECRET = process.env.TEST_RESEND_WEBHOOK_SECRET ?? "whsec_bGlnaHRob3VzZS1lMmUtc2VjcmV0LTAxMjM0NTY3ODkwMQ==";
+// The app's webhook secret, from the environment (no secret in the code); TEST_RESEND_WEBHOOK_SECRET if they differ.
+const SECRET = process.env.TEST_RESEND_WEBHOOK_SECRET ?? process.env.RESEND_WEBHOOK_SECRET;
+if (!/^whsec_/.test(SECRET ?? "")) {
+  console.error("email-replies: set RESEND_WEBHOOK_SECRET (the one the app was started with, whsec_…) in the test's environment.");
+  process.exit(1);
+}
 const TAG = `ER-E2E ${Date.now()}`;
 const SEAN = Number(sql("select id from public.users where email='sean@beacon.test'"));
 const seanEmail = sql(`select email from public.users where id = ${SEAN}`);
@@ -113,8 +119,10 @@ try {
 
   section("On the Emails tab");
   await sean.go(`/leads/${lead}?tab=emails`, 6000);
-  const row = await until(() => sean.ev("document.querySelector('[data-email-row=reply]')?.innerText ?? null"), { timeout: 15000 });
-  check("the reply, marked so, from John", /Reply/.test(row ?? "") && /From John Alpine/.test(row ?? ""), row);
+  // Its text, not as laid out (innerText gave the subject alone here, the badge and the From line in the DOM).
+  const rowText = () => sean.ev("document.querySelector('[data-email-row=reply]')?.textContent ?? ''");
+  const row = await until(async () => { const t = await rowText(); return /Reply/.test(t) && /From John Alpine/.test(t) ? t : null; }, { timeout: 15000 });
+  check("the reply, marked so, from John", Boolean(row), row ?? (await rowText()));
   await sleep(100);
 } finally {
   browser.close();
