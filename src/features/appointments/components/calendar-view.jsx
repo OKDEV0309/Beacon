@@ -873,9 +873,10 @@ function MonthList({ title, groups, label, tips, onDay }) {
             className="h-8 pl-8" data-month-search />
         </div>
       </div>
-      <TipLayer tips={tips} delay={250} className="grid grid-cols-1 gap-x-6 gap-y-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+      <TipLayer tips={tips} delay={250} className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2 xl:grid-cols-3">
+        {/* Each day boxed in a dotted line (Sean, Dec 2026: "difficult to see… better if there is dotted line divide date"). */}
         {shown.map(([d, list]) => (
-          <div key={d} className="min-w-0" data-month-day={d}>
+          <div key={d} className="min-w-0 rounded-lg border-2 border-dotted border-muted-foreground/30 px-3 py-2.5" data-month-day={d}>
             <button type="button" onClick={() => onDay(d)} className="eyebrow mb-1 block transition-colors hover:text-primary">
               {label(d)} <span className="ml-1 text-primary">{list.length}</span>
             </button>
