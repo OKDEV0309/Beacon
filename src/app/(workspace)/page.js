@@ -747,8 +747,8 @@ function conversionTile(team, sp) {
     seriesTitles: MONTH_SHORT.map((m, i) => `${m} ${c.year} renewals: ${c.series[i]}%`),
     action: (
       <span className="inline-flex items-center gap-1" data-conversion-pick>
-        <TileMenu param="rm" current={c.month} label="Renewal month" params={params} options={MONTH_SHORT.map((m, i) => [i + 1, m])} />
-        <TileMenu param="ry" current={c.year} label="Year" params={yearParams}
+        <TileMenu param="rm" current={c.month} label="Renewal month" tile="Conversion Rate" params={params} options={MONTH_SHORT.map((m, i) => [i + 1, m])} />
+        <TileMenu param="ry" current={c.year} label="Year" tile="Conversion Rate" params={yearParams}
           options={[team.thisYear + 1, team.thisYear, team.thisYear - 1, team.thisYear - 2].map((y) => [y, String(y)])} />
       </span>
     ),

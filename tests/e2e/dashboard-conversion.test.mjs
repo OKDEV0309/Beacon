@@ -58,6 +58,26 @@ try {
   await admin.go(`/?tr=${RACHEL}&rm=2&ry=${year}`, 8000);
   check("February's: its own lead, none set", (await until(async () => { const t = await tile("Conversion Rate"); return t?.text.includes("0 of 1") ? t : null; }, { timeout: 20000 }))?.value === "0%", JSON.stringify(await tile("Conversion Rate")));
 
+  section("Picking a month from the tile (Sean, Dec 2026: \"no notification to confirm the change\")");
+  await admin.go(`/?tr=${RACHEL}&rm=1&ry=${year}`, 8000);
+  await until(async () => (await tile("Conversion Rate"))?.value === "66.7%", { timeout: 20000 });
+  await admin.mouseClick('[data-tile-menu="rm"]');
+  await until(() => admin.ev(`!!document.querySelector('[data-tile-option="2"]')`));
+  await admin.mouseClick('[data-tile-option="2"]');
+  const state = () => admin.ev(`(() => { const b = document.querySelector('[data-tile-menu="rm"]'); const t = b.closest('[data-panel]');
+    return { text: b.textContent.trim(), busy: b.hasAttribute('data-tile-pending'), dim: Number(getComputedStyle(t.querySelector('[data-tile-value]')).opacity) }; })()`);
+  const right = await state();
+  // Dimmed while it's fetched (it fades, so a moment on).
+  const dimmed = await until(async () => { const r = await state(); return r.busy && r.dim < 0.9 ? r : null; }, { timeout: 3000 });
+  check("the month picked shows at once, turning, the old figure dimmed", right.text === "Feb" && right.busy && Boolean(dimmed), JSON.stringify(dimmed ?? right));
+  const feb = await until(async () => { const t = await tile("Conversion Rate"); return t?.text.includes("0 of 1") && t.value === "0%" ? t : null; }, { timeout: 20000 }); // the figure counts down to it
+  check("…then February's figures", feb?.value === "0%", JSON.stringify(feb ?? (await tile("Conversion Rate"))));
+  const told = await admin.waitToast(/Conversion Rate: renewal month Feb/, 15000);
+  check("…and a note says so", /Conversion Rate: renewal month Feb/.test(told ?? ""), told);
+  check("…the menu itself again, not dimmed", await until(() => admin.ev(`(() => { const b = document.querySelector('[data-tile-menu="rm"]');
+    return !b.hasAttribute('data-tile-pending') && b.textContent.trim() === 'Feb' && getComputedStyle(b.closest('[data-panel]').querySelector('[data-tile-value]')).opacity === '1'; })()`)));
+  check("…kept in the address", /[?&]rm=2\b/.test(await admin.url()) && new RegExp(`[?&]tr=${RACHEL}\\b`).test(await admin.url()), await admin.url());
+
   section("The Sales Rep picker");
   await admin.go(`/?tr=${RACHEL}`, 8000);
   check("over the tiles, Rachel chosen", (await until(() => admin.ev(`document.querySelector('[data-tile-rep] [data-param="tr"]')?.textContent.trim() ?? null`))) === "Rachel Colestock");

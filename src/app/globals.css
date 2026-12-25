@@ -626,6 +626,12 @@ html[data-wallpaper][data-style="modern"] .back-link { background-color: var(--c
   scale: 1 !important;
 }
 
+/* A tile's figure and bars dimmed while its menu's pick is fetched (tile-menu.jsx): the old ones aren't the answer. */
+[data-panel]:has([data-tile-pending]) :is([data-tile-value], [data-tile-chart]) {
+  opacity: 0.4;
+  transition: opacity 0.2s ease;
+}
+
 /* Hovered row highlight — flush, no overflow (tables and list rows). */
 table tbody tr,
 [data-list-row] {
