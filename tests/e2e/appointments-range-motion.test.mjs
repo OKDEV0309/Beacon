@@ -52,8 +52,9 @@ try {
   const typing = draws();
   for (let i = 0; i < 8; i++) { await admin.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 900, y: 600, deltaX: 0, deltaY: 60 }); await sleep(100); }
   check("scrolling: the wallpaper stops", (await typing) <= 1);
-  check("…and the top bar's light and the LIVE dot", await admin.ev(`document.documentElement.hasAttribute('data-busy') && getComputedStyle(document.querySelector('.topbar-edge-glow')).animationPlayState === 'paused'
-    && getComputedStyle(document.querySelector('.animate-lighthouse-pulse'), '::after').animationPlayState === 'paused'`));
+  // Sean (Dec 2026: "when i move mouse scroll, the animation is stop"): the small ones keep going.
+  check("…but the top bar's light and the LIVE dot go on", await admin.ev(`document.documentElement.hasAttribute('data-busy') && getComputedStyle(document.querySelector('.topbar-edge-glow')).animationPlayState === 'running'
+    && getComputedStyle(document.querySelector('.animate-lighthouse-pulse'), '::after').animationPlayState === 'running'`));
   await sleep(1600);
   check("a moment after: moving again", (await draws()) >= 20 && !(await admin.ev(`document.documentElement.hasAttribute('data-busy')`)));
 } finally {

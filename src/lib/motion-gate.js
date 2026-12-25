@@ -2,9 +2,10 @@
  * Motion that gives way (Sean, Dec 2026: "there's like a second delay to where the page has to catch up to what I'm
  * scrolling… I finished typing before it came up on the screen"). The animated wallpapers, the top bar's light and the
  * LIVE dot kept the screen repainting all the time, which a busy computer (and a shared screen) feels as lag. While
- * someone scrolls, they pause (html[data-busy]), and go on a moment after; when they run, the wallpapers draw 30
- * frames a second, not 60. Not for a click or typing (Dec 2026: the animation stopping at every button press and
- * keystroke looked like a hitch).
+ * someone scrolls, the wallpapers (drawn whole, every frame) pause, and go on a moment after; when they run, they draw
+ * 30 frames a second, not 60. The top bar's light and the LIVE dot are small and keep going (Sean, Dec 2026: "when i
+ * move mouse scroll, the animation is stop"). Not for a click or typing (Dec 2026: the animation stopping at every
+ * button press and keystroke looked like a hitch). html[data-busy] marks the scrolling, for anything else to use.
  */
 
 const QUIET_MS = 500;
