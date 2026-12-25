@@ -2,8 +2,8 @@
  * Admin › Appointments (Sean, Dec 2026, "Error in date range and scrolling/speed issue"):
  *   - a range longer than the 7 days it starts with: its first day clicked twice (a slow page), then a day past the
  *     7, gives that range, not the last day alone; Apply with only a first day is that day;
- *   - the screen's motion (the wallpaper, the top bar's light, the LIVE dot) stops while someone scrolls or types,
- *     and the wallpaper draws 30 frames a second when it runs.
+ *   - the wallpaper stops while someone scrolls (the top bar's light and the LIVE dot go on), and draws 30 frames a
+ *     second when it runs.
  *
  *   node tests/run.mjs tests/e2e/appointments-range-motion.test.mjs
  */
@@ -21,11 +21,14 @@ try {
   section("A range past the 7 days");
   await admin.mouseClick('button[aria-label^="Date range"]');
   await until(() => admin.ev(`!!document.querySelector('[data-iso]')`));
-  const [first] = await picked();
+  // From early in the first month shown, so two weeks on is shown too (Dec 2026: from the range picked, today's week,
+  // two weeks on fell in a month not shown at the end of a month).
+  const shown = await admin.ev(`document.querySelector('[data-iso]').dataset.iso`);
+  const first = plus(shown, 2);
   const last = plus(first, 14);
   await admin.mouseClick(`[data-iso="${first}"]`);
   await admin.mouseClick(`[data-iso="${first}"]`);
-  check("its first day clicked twice still waits for the last", (await picked()).join() === first && /Now click the last day/.test(await admin.text()));
+  check("its first day clicked twice still waits for the last", (await picked()).join() === first && /Now the last day/.test(await admin.text()));
   await admin.mouseClick(`[data-iso="${last}"]`);
   check("…then a day two weeks on: that range, 15 days", (await picked()).join() === `${first},${last}` && /15 days/.test(await admin.text()));
   await admin.click("button", "Apply");
