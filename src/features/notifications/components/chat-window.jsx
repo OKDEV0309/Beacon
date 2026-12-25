@@ -170,6 +170,13 @@ export default function ChatWindow({ open, onOpenChange }) {
   const anyUnread = (list?.conversations ?? []).some((c) => c.unread > 0) || (list?.groups ?? []).some((g) => g.unread > 0);
 
   const toggle = (id) => setMembers((ms) => (ms.includes(id) ? ms.filter((x) => x !== id) : [...ms, id]));
+  // Everyone shown at once (Sean, Dec 2026: "select all"): the side picked and what's typed in Find, so a client is
+  // still only ever picked from Clients.
+  const allShown = people.length > 0 && people.every((p) => members.includes(p.id));
+  const toggleAll = () => {
+    const ids = people.map((p) => p.id);
+    setMembers((ms) => (allShown ? ms.filter((x) => !ids.includes(x)) : [...ms, ...ids.filter((x) => !ms.includes(x))]));
+  };
   const nameOf = (id) => list?.people?.find((p) => p.id === id)?.name ?? "";
   const isClient = (id) => Boolean(list?.people?.find((p) => p.id === id)?.client);
 
@@ -179,7 +186,8 @@ export default function ChatWindow({ open, onOpenChange }) {
         <DialogTitle className="sr-only">Chat</DialogTitle>
         <DialogDescription className="sr-only">Your conversations and group chats</DialogDescription>
         {/* As tall as the conversation needs (the list beside it doesn't make it taller: it scrolls), from a start. */}
-        <div className="flex min-h-[min(26rem,80svh)] flex-1">
+        {/* Taller while a group is made, so the people to pick from aren't squeezed by the ones picked. */}
+        <div className={cn("flex min-h-[min(26rem,80svh)] flex-1", mode === "group" && "min-h-[min(44rem,84svh)]")}>
           {/* The conversations (on a phone: until one is picked). */}
           <aside className={cn("flex min-h-0 w-full flex-col border-r border-[var(--panel-border)] sm:w-80 sm:shrink-0 sm:[contain:size]", picked && "hidden sm:flex")}>
             <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4 pr-12 sm:pr-4">
@@ -217,7 +225,15 @@ export default function ChatWindow({ open, onOpenChange }) {
                 <Input value={groupName} onChange={(e) => setGroupName(e.target.value)} maxLength={80} data-group-name-input
                   placeholder="Group name" aria-label="Group name" className="h-8 text-sm" />
                 {members.length ? (
-                  <div className="flex flex-wrap gap-1" data-group-picked>
+                  <div className="flex items-center justify-between text-[0.7rem] text-muted-foreground">
+                    <span data-group-picked-count>{members.length} picked</span>
+                    <button type="button" onClick={() => setMembers([])} data-group-clear
+                      className="cursor-pointer font-medium hover:text-foreground">Clear</button>
+                  </div>
+                ) : null}
+                {members.length ? (
+                  // Two rows or so, then it scrolls: many picked don't push the list off the window.
+                  <div className="flex max-h-[3.6rem] flex-wrap gap-1 overflow-y-auto overscroll-contain" data-group-picked>
                     {members.map((id) => (
                       <button key={id} type="button" onClick={() => toggle(id)} data-group-picked-person={id} data-client={isClient(id) || undefined}
                         className={cn("cursor-pointer rounded-md px-1.5 py-0.5 text-[0.7rem] font-medium",
@@ -237,6 +253,15 @@ export default function ChatWindow({ open, onOpenChange }) {
                   placeholder={mode === "list" ? "Search conversations" : "Find someone"} aria-label={mode === "list" ? "Search conversations" : "Find someone"} />
               </div>
               {mode !== "list" ? <PeopleSide side={side} onSide={setSide} people={list?.people ?? []} picked={members} className="mt-2" /> : null}
+              {mode === "group" && people.length > 1 ? (
+                <button type="button" onClick={toggleAll} data-group-select-all={allShown ? "off" : "on"}
+                  className="mt-2 flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-1 text-xs font-semibold text-primary hover:bg-muted">
+                  <span className={cn("flex size-4 items-center justify-center rounded border", allShown ? "border-primary bg-primary text-primary-foreground" : "border-[var(--panel-border)]")}>
+                    {allShown ? <Check className="size-3" /> : null}
+                  </span>
+                  {allShown ? "Unselect all" : `Select all ${people.length}${q ? " found" : side === "clients" ? " clients" : ""}`}
+                </button>
+              ) : null}
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">

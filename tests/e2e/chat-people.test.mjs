@@ -58,6 +58,22 @@ try {
   check("a client and Signature's people can be in one group, the client marked", await sean.ev(`!!document.querySelector('[data-group-picked-person="${CLIENT}"][data-client]') && !!document.querySelector('[data-group-picked-person="${MIKE}"]:not([data-client])')`));
   check("…each side saying how many are picked", (await sean.ev(`document.querySelector('[data-people-side-tab="clients"]').textContent`)).includes("1 picked"));
 
+  section("Select all (Sean, Dec 2026)");
+  const staff = await sean.ev(`document.querySelectorAll('[data-chat-person]').length`);
+  await sean.click('[data-group-select-all="on"]');
+  check("Select all picks everyone on the side shown", Boolean(await until(async () =>
+    (await sean.ev(`[...document.querySelectorAll('[data-chat-person]')].every((b) => b.getAttribute('aria-pressed') === 'true')`))
+    && (await sean.ev(`!!document.querySelector('[data-group-select-all="off"]')`)))));
+  check("…and no one from the other side", Boolean(await sean.ev(`!!document.querySelector('[data-group-picked-person="${CLIENT}"]')`))
+    && (await sean.ev(`document.querySelectorAll('[data-group-picked-person][data-client]').length`)) === 1);
+  check("…the count saying so", (await sean.ev(`document.querySelector('[data-group-picked-count]').textContent`)) === `${staff + 1} picked`);
+  check("…the picked names kept to a short box that scrolls", (await sean.ev(`document.querySelector('[data-group-picked]').getBoundingClientRect().height`)) <= 60);
+  await sean.click('[data-group-select-all="off"]');
+  check("Unselect all takes that side's people back off, the client kept", Boolean(await until(async () =>
+    (await sean.ev(`document.querySelectorAll('[data-group-picked-person]').length`)) === 1)) && (await sean.ev(`!!document.querySelector('[data-group-picked-person="${CLIENT}"]')`)));
+  await sean.click("[data-group-clear]");
+  check("Clear takes everyone off", Boolean(await until(async () => (await sean.ev(`!document.querySelector('[data-group-picked]')`)))));
+
   section("An administrator's");
   const admin = await (await browser.newContext({ as: "admin@beacon.test" })).newPage({ width: 1440, height: 900 });
   await openPicker(admin);

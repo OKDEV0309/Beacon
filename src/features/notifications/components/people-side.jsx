@@ -22,7 +22,7 @@ export default function PeopleSide({ side, onSide: pick, people = [], picked = [
           {label}
           <span className="tabular-nums font-normal text-muted-foreground">{count(k)}</span>
           {chosen(k) ? (
-            <span className={cn("rounded-full px-1.5 text-[0.6rem] font-bold", k === "clients" ? "bg-amber-500/20 text-amber-700 dark:text-amber-300" : "bg-primary/15 text-primary")}>
+            <span className={cn("whitespace-nowrap rounded-full px-1.5 text-[0.6rem] font-bold", k === "clients" ? "bg-amber-500/20 text-amber-700 dark:text-amber-300" : "bg-primary/15 text-primary")}>
               {chosen(k)} picked
             </span>
           ) : null}
