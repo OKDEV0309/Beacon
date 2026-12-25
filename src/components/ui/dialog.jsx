@@ -98,9 +98,9 @@ const MOTION = {
  * The dialog itself. Never taller than the screen: a form longer than the
  * room scrolls inside the box, and its DialogFooter (Save, Cancel) stays
  * pinned at the bottom. `veil`: how much the page behind is dimmed, 0 (clear)
- * to 1 (the usual), and `veilBlur` how far it also blurs at 1 (px). Only Appearance blurs (its own slider):
- * a blur over the whole screen is redrawn on every key typed in the window, which lagged on slower PCs
- * (Sean, Dec 2026), so the rest are dimmed a little more instead. `side`: on a desktop, at the right
+ * to 1 (the usual; Appearance's 0, the page shown clear beside it), and `veilBlur` how far it also blurs at 1
+ * (px). None blurs now: a blur over the whole screen is redrawn on every key typed in the window, which lagged
+ * on slower PCs (Sean, Dec 2026), so they're dimmed a little more instead. `side`: on a desktop, at the right
  * edge rather than the middle (Appearance, so the page shows beside it).
  */
 // Whether an event outside a dialog came from the phone's window, which floats over it.

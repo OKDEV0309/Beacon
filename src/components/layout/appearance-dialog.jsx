@@ -7,10 +7,9 @@ import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CURSOR_SIZES, CURSOR_STYLES, cursorSrc } from "@/lib/cursor-styles";
-import { CHART_STYLES, DEFAULT_APPEARANCE, MAX_BLUR, STYLES, DESKTOP_WALLPAPERS, LIVE_WALLPAPERS, MAX_SHIFT, TONES, applyAppearance, fitImage, keepImage, keepTint, pictureTint, readAppearance, readImage, toneFromColor } from "@/lib/appearance";
+import { CHART_STYLES, DEFAULT_APPEARANCE, STYLES, LIVE_WALLPAPERS, MAX_SHIFT, TONES, applyAppearance, fitImage, keepImage, keepTint, pictureTint, readAppearance, readImage, toneFromColor } from "@/lib/appearance";
 import { cn } from "@/lib/utils";
 
-const VEIL_KEY = "lighthouse.appearance.veil";
 // The report charts' type (Nov 2026: here, in place of a menu on every card).
 const CHART_ICONS = { default: ChartNoAxesCombined, bar: ChartColumn, line: ChartLine, area: ChartArea };
 const THEMES = [["light", "Light", Sun], ["dark", "Dark", Moon], ["system", "System", Monitor]];
@@ -27,8 +26,8 @@ const STYLE_NOTES = {
 };
 
 /**
- * Appearance (Sean, Oct 2026): the theme, a wallpaper behind the workspace (the
- * phone's, or Classic), and the brightness of the theme on show. Each change
+ * Appearance (Sean, Oct 2026): the theme, a wallpaper behind the workspace (a live one, their own picture,
+ * or None), and the brightness of the theme on show. Each change
  * shows at once and is kept on this computer.
  */
 export default function AppearanceDialog({ open, onOpenChange }) {
@@ -36,24 +35,6 @@ export default function AppearanceDialog({ open, onOpenChange }) {
   const [a, setA] = useState(DEFAULT_APPEARANCE);
   const [image, setImage] = useState(null);
   const [fitting, setFitting] = useState(false);
-  // How much the page behind this window is dimmed and blurred: clear to begin with, so every
-  // change shows on the page as it is made (Sean, Oct 2026). Kept on this computer.
-  const [veil, setVeilState] = useState(0);
-  useEffect(() => {
-    try {
-      setVeilState(Math.min(1, Math.max(0, Number(localStorage.getItem(VEIL_KEY) ?? 0) || 0)));
-    } catch {
-      // Clear, then.
-    }
-  }, []);
-  const setVeil = (v) => {
-    setVeilState(v);
-    try {
-      localStorage.setItem(VEIL_KEY, String(v));
-    } catch {
-      // For this visit only.
-    }
-  };
   const fileRef = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -102,18 +83,12 @@ export default function AppearanceDialog({ open, onOpenChange }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent veil={veil} veilBlur={12} side className="max-h-[90svh] max-w-lg overflow-y-auto" data-appearance-dialog>
+      {/* The page behind left clear, so every change shows on it as it's made (its blur slider gone, Sean, Dec 2026). */}
+      <DialogContent veil={0} side className="max-h-[90svh] max-w-lg overflow-y-auto" data-appearance-dialog>
         <DialogHeader>
           <DialogTitle>Appearance</DialogTitle>
           <DialogDescription>How Lighthouse looks for you. Saved on this computer; nobody else's changes.</DialogDescription>
         </DialogHeader>
-
-        <label className="flex items-center gap-3 rounded-lg border border-[var(--panel-border)] px-3 py-2 text-xs text-muted-foreground">
-          <span className="shrink-0 font-medium text-foreground">Blur behind this window</span>
-          <input type="range" min={0} max={100} step={5} value={Math.round(veil * 100)} onChange={(e) => setVeil(Number(e.target.value) / 100)}
-            aria-label="How much the page behind this window is blurred" data-veil-slider className="min-w-0 flex-1 accent-[var(--primary)]" />
-          <span className="w-9 shrink-0 text-right tabular-nums">{veil ? `${Math.round(veil * 100)}%` : "Clear"}</span>
-        </label>
 
         <section className="space-y-2">
           <h3 className="eyebrow text-muted-foreground">Theme</h3>
@@ -183,24 +158,10 @@ export default function AppearanceDialog({ open, onOpenChange }) {
         </section>
 
         <section className="space-y-2">
-          <h3 className="eyebrow text-muted-foreground">Wallpaper</h3>
+          <h3 className="eyebrow flex items-center gap-1.5 text-muted-foreground"><Sparkles className="size-3.5 text-primary" /> Wallpaper</h3>
+          {/* None first: the plain workspace (the gradients' Classic, before they were taken out). */}
           <div role="radiogroup" aria-label="Wallpaper" className="grid grid-cols-3 gap-3 sm:grid-cols-5">
-            {DESKTOP_WALLPAPERS.map(([k, label]) => (
-              <button key={k} type="button" role="radio" aria-checked={a.wallpaper === k} onClick={() => change({ wallpaper: k })} data-desktop-wallpaper={k}
-                className="group flex flex-col items-center gap-1.5 text-[0.7rem] font-medium">
-                <span data-wallpaper={k}
-                  className={cn("wallpaper-swatch h-14 w-full rounded-xl border transition-transform group-hover:scale-[1.04] group-active:scale-95",
-                    a.wallpaper === k ? "border-primary ring-2 ring-primary/50" : "border-[var(--panel-border)]")} />
-                <span className={a.wallpaper === k ? "text-primary" : "text-muted-foreground"}>{label}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="space-y-2">
-          <h3 className="eyebrow flex items-center gap-1.5 text-muted-foreground"><Sparkles className="size-3.5 text-primary" /> Live</h3>
-          <div role="radiogroup" aria-label="Live wallpaper" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {LIVE_WALLPAPERS.map(([k, label]) => (
+            {[["classic", "None"], ...LIVE_WALLPAPERS].map(([k, label]) => (
               <button key={k} type="button" role="radio" aria-checked={a.wallpaper === k} onClick={() => change({ wallpaper: k })} data-desktop-wallpaper={k}
                 className="group flex flex-col items-center gap-1.5 text-[0.7rem] font-medium">
                 <span data-wallpaper={k}
@@ -274,19 +235,6 @@ export default function AppearanceDialog({ open, onOpenChange }) {
           <p className="text-xs text-muted-foreground">Point at a tile to see how the cursor looks over something you can click. It moves as fast as your computer's own, and stays on this computer.</p>
         </section>
 
-        <section className="space-y-2" data-wallpaper-blur>
-          <div className="flex items-center justify-between">
-            <h3 className="eyebrow text-muted-foreground">Wallpaper blur</h3>
-            <span className="text-sm font-semibold tabular-nums" data-wallpaper-blur-value>{a.blur ? `${a.blur} px` : "Sharp"}</span>
-          </div>
-          <input type="range" min={0} max={MAX_BLUR} step={1} value={a.blur ?? 0} onChange={(e) => change({ blur: Number(e.target.value) })}
-            disabled={a.wallpaper === "classic"} data-wallpaper-blur-slider aria-label="How much the wallpaper is blurred"
-            className="w-full accent-[var(--primary)] disabled:opacity-40" />
-          <p className="text-xs text-muted-foreground">
-            {a.wallpaper === "classic" ? "Choose a wallpaper or photo to blur it." : "Softens the wallpaper or photo behind the pages, so text stands out."}
-          </p>
-        </section>
-
         <section className="space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="eyebrow text-muted-foreground">Brightness · {dark ? "dark" : "light"} theme</h3>
@@ -305,7 +253,7 @@ export default function AppearanceDialog({ open, onOpenChange }) {
         </section>
 
         <DialogFooter className="sm:justify-between">
-          <Button type="button" variant="ghost" onClick={() => change({ ...DEFAULT_APPEARANCE })} disabled={a.style === DEFAULT_APPEARANCE.style && a.wallpaper === "classic" && !a.tone && !a.light && !a.dark && !a.blur && (a.cursor ?? "standard") === "standard" && (a.cursorSize ?? "normal") === "normal" && (a.chartType ?? "default") === "default"}
+          <Button type="button" variant="ghost" onClick={() => change({ ...DEFAULT_APPEARANCE })} disabled={a.style === DEFAULT_APPEARANCE.style && a.wallpaper === "classic" && !a.tone && !a.light && !a.dark && (a.cursor ?? "standard") === "standard" && (a.cursorSize ?? "normal") === "normal" && (a.chartType ?? "default") === "default"}
             data-appearance-reset>
             <RotateCcw /> Back to the original
           </Button>

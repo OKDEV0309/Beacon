@@ -1362,19 +1362,15 @@ html[data-wallpaper="custom"] body::before { background: linear-gradient(var(--w
 .wallpaper-swatch[data-wallpaper="live-starfield"] { background: radial-gradient(circle at 20% 30%, #fff 0 1px, transparent 1.5px), radial-gradient(circle at 60% 20%, #fff 0 1.5px, transparent 2px), radial-gradient(circle at 80% 70%, #fff 0 1px, transparent 1.5px), radial-gradient(circle at 40% 80%, #fff 0 1.2px, transparent 1.8px), #0b1222; }
 
 /* Behind the whole workspace, it stays put as the page scrolls. */
-/* Each wallpaper is drawn on a layer of its own behind the page (body::before), so it can be blurred
-   (Appearance › Wallpaper blur, --wp-blur) without the page, and stays put as the page scrolls;
-   grown a touch when blurred, so its edges never fade in. A live one's canvas blurs the same. */
+/* Each wallpaper is drawn on a layer of its own behind the page (body::before), and stays put as the page
+   scrolls. (Its blur, Appearance › Wallpaper blur, is gone: Sean, Dec 2026.) */
 html[data-wallpaper]:not([data-wallpaper^="live-"]) body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: -20;
   pointer-events: none;
-  filter: blur(var(--wp-blur, 0px));
-  transform: scale(var(--wp-blur-scale, 1));
 }
-[data-live-wallpaper] { filter: blur(var(--wp-blur, 0px)); transform: scale(var(--wp-blur-scale, 1)); }
 
 /* Brightness (Appearance): a light theme dimmed, or a dark one lifted, over everything on screen.
    Shown only when set, and never in the way of a click. */

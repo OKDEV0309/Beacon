@@ -12,7 +12,6 @@
  *              they uploaded, kept apart under APPEARANCE_IMAGE_KEY
  *   light      how much the light theme is dimmed: 0 to 0.3 (100% to 70%)
  *   dark       how much the dark theme is lifted: 0 to 0.3 (100% to 130%)
- *   blur       how much the wallpaper itself is blurred, 0 to MAX_BLUR px
  *   cursor     the cursor style (lib/cursor-styles.js, Oct 2026: chosen from the
  *              client's twenty) or "standard", the computer's own (the default)
  *   cursorSize "small", "normal" or "large": a chosen style's size
@@ -26,25 +25,21 @@ export const APPEARANCE_KEY = "lighthouse.appearance";
 const SIZE_KEYS = new Set(CURSOR_SIZES.map(([k]) => k));
 // A cursor style chosen, or the computer's own: the default, and what the first Gem arrow (when it was everyone's) becomes.
 const cursorOf = (v) => (v !== "gem" && isCursorStyle(v) ? v : "standard");
-export const DESKTOP_WALLPAPERS = [
-  ["classic", "Classic"], ["mist", "Mist"], ["dawn", "Dawn"], ["lagoon", "Lagoon"], ["orchid", "Orchid"],
-  ["meadow", "Meadow"], ["ember", "Ember"], ["nebula", "Nebula"], ["signature", "Signature"],
-];
+// The phone's gradients (Mist, Dawn …) are no longer the workspace's (Sean, Dec 2026: taken out of Appearance):
+// one kept from before is the plain workspace again.
 export const LIVE_WALLPAPERS = [
   ["live-constellation", "Constellation"], ["live-waves", "Waves"], ["live-glow", "Glow"], ["live-starfield", "Starfield"],
 ];
 export const APPEARANCE_IMAGE_KEY = "lighthouse.appearance.image";
-const KNOWN = new Set([...DESKTOP_WALLPAPERS, ...LIVE_WALLPAPERS].map(([k]) => k).concat("custom"));
+const KNOWN = new Set(LIVE_WALLPAPERS.map(([k]) => k).concat("classic", "custom"));
 export const MAX_SHIFT = 0.3;
-export const MAX_BLUR = 24;
-const clampBlur = (v) => Math.min(MAX_BLUR, Math.max(0, Math.round(Number(v) || 0)));
 export const CHART_STYLES = [["default", "Default"], ["bar", "Bar"], ["line", "Line"], ["area", "Area"]];
 const CHART_KEYS = new Set(CHART_STYLES.map(([k]) => k));
 const chartOf = (v) => (CHART_KEYS.has(v) ? v : "default");
 export const STYLES = [["executive", "Executive"], ["modern", "Modern"], ["classic", "Classic"]];
 const STYLE_KEYS = new Set(STYLES.map(([k]) => k));
 // Light and Classic to begin with (Sean, Nov 2026: "make default theme into this"); anyone who chose another keeps it.
-export const DEFAULT_APPEARANCE = { style: "classic", wallpaper: "classic", light: 0, dark: 0, blur: 0, tone: null, toneColor: null, cursor: "standard", cursorSize: "normal", chartType: "default" };
+export const DEFAULT_APPEARANCE = { style: "classic", wallpaper: "classic", light: 0, dark: 0, tone: null, toneColor: null, cursor: "standard", cursorSize: "normal", chartType: "default" };
 // Saved before Executive was the default (Sean, Oct 2026): a saved "modern" was then simply the default, so it moves to Executive once.
 const APPEARANCE_VERSION = 2;
 
@@ -111,7 +106,6 @@ export function readAppearance() {
       wallpaper: KNOWN.has(a.wallpaper) && (a.wallpaper !== "custom" || readImage()) ? a.wallpaper : "classic",
       light: clamp(a.light),
       dark: clamp(a.dark),
-      blur: clampBlur(a.blur),
       tone: TONE_KEYS.has(a.tone) && (a.tone !== "custom" || HEX6.test(a.toneColor ?? "")) ? a.tone : null,
       toneColor: HEX6.test(a.toneColor ?? "") ? a.toneColor.toLowerCase() : null,
       cursor: cursorOf(a.cursor),
@@ -278,8 +272,6 @@ export function applyAppearance(a, { keep = true } = {}) {
   }
   if (a.wallpaper && a.wallpaper !== "classic") d.dataset.wallpaper = a.wallpaper;
   else delete d.dataset.wallpaper;
-  d.style.setProperty("--wp-blur", `${clampBlur(a.blur)}px`);
-  d.style.setProperty("--wp-blur-scale", String(1 + clampBlur(a.blur) / 160));
   d.style.setProperty("--dim-light", String(clamp(a.light)));
   d.style.setProperty("--lift-dark", String(clamp(a.dark)));
   if (clamp(a.light) || clamp(a.dark)) d.dataset.brightness = "";
@@ -293,7 +285,7 @@ export function applyAppearance(a, { keep = true } = {}) {
   if (!keep) return true;
   try {
     localStorage.setItem(APPEARANCE_KEY, JSON.stringify({ v: APPEARANCE_VERSION, style: STYLE_KEYS.has(a.style) ? a.style : DEFAULT_APPEARANCE.style, wallpaper: a.wallpaper,
-      blur: clampBlur(a.blur), light: clamp(a.light), dark: clamp(a.dark), tone: tone ? a.tone : null, toneColor: HEX6.test(a.toneColor ?? "") ? a.toneColor : null,
+      light: clamp(a.light), dark: clamp(a.dark), tone: tone ? a.tone : null, toneColor: HEX6.test(a.toneColor ?? "") ? a.toneColor : null,
       cursor: cursorOf(a.cursor),
       cursorSize: SIZE_KEYS.has(a.cursorSize) ? a.cursorSize : "normal",
       chartType: chartOf(a.chartType),
@@ -315,8 +307,7 @@ export const APPEARANCE_SCRIPT = `var d=document.documentElement;d.dataset.style
   + `if(${JSON.stringify(CURSOR_STYLES.map(([k]) => k))}.indexOf(a.cursor)>=0)d.dataset.cursor=a.cursor;if(a.cursorSize==="small"||a.cursorSize==="large")d.dataset.cursorSize=a.cursorSize;if(a.chartType==="bar"||a.chartType==="line"||a.chartType==="area")d.dataset.chartType=a.chartType;`
   + `var T=${TONE_SCRIPT_TABLE},k=a.tone,tc=null;if(k==="custom"&&a.toneVars&&/^#[0-9a-f]{6}$/i.test(a.toneVars[0]))tc=a.toneVars;else if(typeof k==="string"&&T[k])tc=T[k];`
   + `if(tc){d.dataset.tone=k;["--tone-page","--tone-menu","--tone-accent","--tone-accent-dark","--tone-contrast","--tone-contrast-dark"].forEach(function(p,j){if(/^#[0-9a-f]{6}$/i.test(tc[j]))d.style.setProperty(p,tc[j]);});}`
-  + `if(typeof a.wallpaper==="string"&&/^[a-z-]+$/.test(a.wallpaper)&&a.wallpaper!=="classic"&&a.wallpaper.indexOf("photo-")!==0){var i=a.wallpaper==="custom"?localStorage.getItem(${JSON.stringify("lighthouse.appearance.image")}):"";`
+  + `if(typeof a.wallpaper==="string"&&/^(live-[a-z]+|custom)$/.test(a.wallpaper)){var i=a.wallpaper==="custom"?localStorage.getItem(${JSON.stringify("lighthouse.appearance.image")}):"";`
   + `if(a.wallpaper!=="custom"||i){d.dataset.wallpaper=a.wallpaper;if(i){d.style.setProperty("--wp-image",'url("'+i+'")');`
   + `var t=JSON.parse(localStorage.getItem(${JSON.stringify(APPEARANCE_TINT_KEY)})||"null");if(t&&/^#[0-9a-f]{6}$/.test(t[0])&&/^#[0-9a-f]{6}$/.test(t[1])){d.style.setProperty("--progress-a",t[0]);d.style.setProperty("--progress-b",t[1]);}}}}`
-  + `var b=Math.min(${MAX_BLUR},Math.max(0,Math.round(Number(a.blur)||0)));d.style.setProperty("--wp-blur",b+"px");d.style.setProperty("--wp-blur-scale",String(1+b/160));`
   + `d.style.setProperty("--dim-light",String(c(a.light)));d.style.setProperty("--lift-dark",String(c(a.dark)));if(c(a.light)||c(a.dark))d.dataset.brightness="";}catch(e){}`;

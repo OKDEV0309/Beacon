@@ -16,7 +16,7 @@ const PICTURE = fileURLToPath(new URL("../../public/notification-icon.png", impo
 const SHOTS = process.env.SHOTS;
 const browser = await launchBrowser();
 const html = (page, what) => page.ev(`document.documentElement.${what}`);
-// The wallpaper is drawn on its own layer behind the page (body::before), so it can be blurred alone.
+// The wallpaper is drawn on its own layer behind the page (body::before).
 const bodyImage = (page) => page.ev("getComputedStyle(document.body, '::before').backgroundImage");
 const openAppearance = async (page) => {
   await page.pointer('button[aria-label="Toggle theme"]');
@@ -35,8 +35,10 @@ try {
 
   section("Appearance, from the theme button");
   check("the theme button has Appearance", Boolean(await openAppearance(page)));
-  check("…with the theme, the wallpapers and a brightness slider",
-    (await page.ev("document.querySelectorAll('[data-appearance-dialog] [data-desktop-wallpaper]:not([data-desktop-wallpaper^=live-]):not([data-desktop-wallpaper^=photo-])').length")) === 9
+  // The phone's gradients (Mist, Dawn …) taken out (Sean, Dec 2026): None and the live ones.
+  check("…with the theme, None and the live wallpapers (no gradients) and a brightness slider",
+    (await page.ev("[...document.querySelectorAll('[data-appearance-dialog] [data-desktop-wallpaper]:not([data-desktop-wallpaper^=live-]):not([data-desktop-wallpaper=custom])')].map((b) => b.dataset.desktopWallpaper + ':' + b.innerText.trim()).join()")) === "classic:None"
+    && !/\b(Mist|Dawn|Lagoon|Orchid|Meadow|Ember|Nebula)\b/.test(await page.ev("document.querySelector('[data-appearance-dialog]').innerText"))
     && (await page.ev("!!document.querySelector('[data-brightness-slider]') && document.querySelectorAll('[data-theme-pick]').length === 3")));
 
   section("The page shows behind it");
@@ -45,15 +47,12 @@ try {
   check("clear, not blurred, to begin with", (await veil()) === "0"
     && (await page.ev("getComputedStyle(document.querySelector('[data-dialog-veil]')).backdropFilter")) === "none");
   check("…at the right edge, the page beside it", box.left > box.width / 2 - 50 && box.width - box.right < 60, JSON.stringify(box));
-  await page.fill("[data-veil-slider]", "60");
-  check("the blur slider dims and blurs it as far as asked", (await veil()) === "0.6"
-    && (await page.ev("getComputedStyle(document.querySelector('[data-dialog-veil]')).backdropFilter")).includes("blur"));
-  await page.fill("[data-veil-slider]", "0");
+  check("…and no Blur behind this window slider to change that (Sean, Dec 2026)", (await page.ev("!document.querySelector('[data-veil-slider]') && !/Blur behind this window/.test(document.querySelector('[data-appearance-dialog]').innerText)")));
 
   section("A wallpaper, at once");
-  await page.click('[data-desktop-wallpaper="nebula"]');
-  check("picked: behind the whole workspace", (await html(page, "dataset.wallpaper")) === "nebula" && (await bodyImage(page)).includes("gradient"),
-    await bodyImage(page));
+  await page.click('[data-desktop-wallpaper="live-glow"]');
+  check("picked: behind the whole workspace", (await html(page, "dataset.wallpaper")) === "live-glow"
+    && Boolean(await until(() => page.ev(`!!document.querySelector('canvas[data-live-wallpaper="live-glow"]')`))), await html(page, "dataset.wallpaper"));
 
   section("No photos (Nov 2026: taken out)");
   check("no Photos to pick from", (await page.ev("document.querySelectorAll('[data-desktop-wallpaper^=\"photo-\"]').length")) === 0
@@ -61,17 +60,9 @@ try {
   // A path the app doesn't have opens its own not-found page, never a picture.
   check("…nor their pictures", !/^image\//.test(await page.ev("fetch('/wallpapers/fjord.webp').then((r) => r.headers.get('content-type') ?? '')")));
 
-  section("The wallpaper blurred, not the page");
-  await page.fill("[data-wallpaper-blur-slider]", "12");
-  check("Wallpaper blur: the wallpaper behind the pages blurs", (await page.ev("getComputedStyle(document.body, '::before').filter")) === "blur(12px)"
-    && (await page.ev("getComputedStyle(document.querySelector('main, [data-panel]') ?? document.body).filter")) === "none",
-    await page.ev("getComputedStyle(document.body, '::before').filter"));
-  if (SHOTS) await page.screenshot(`${SHOTS}/appearance-blurred.png`);
-  await page.fill("[data-veil-slider]", "100");
-  check("Blur behind this window goes well past a hint (12 px at the top)", (await page.ev("getComputedStyle(document.querySelector('[data-dialog-veil]')).backdropFilter")) === "blur(12px)",
-    await page.ev("getComputedStyle(document.querySelector('[data-dialog-veil]')).backdropFilter"));
-  await page.fill("[data-veil-slider]", "0");
-  await page.fill("[data-wallpaper-blur-slider]", "0");
+  section("No wallpaper blur (Sean, Dec 2026: taken out)");
+  check("no Wallpaper blur slider", (await page.ev("!document.querySelector('[data-wallpaper-blur-slider]') && !/Wallpaper blur/i.test(document.querySelector('[data-appearance-dialog]').innerText)")));
+  check("…the wallpaper sharp", (await page.ev("getComputedStyle(document.body, '::before').filter")) === "none", await page.ev("getComputedStyle(document.body, '::before').filter"));
 
   section("Brightness, for the theme on show");
   await page.click('[data-theme-pick="dark"]');
@@ -97,8 +88,8 @@ try {
 
   section("Kept for next time, on before the page draws");
   await page.go("/work", 3000);
-  check("the wallpaper and brightness come back with the page", (await html(page, "dataset.wallpaper")) === "nebula"
-    && (await html(page, "hasAttribute('data-brightness')")) && (await bodyImage(page)).includes("gradient"));
+  check("the wallpaper and brightness come back with the page", (await html(page, "dataset.wallpaper")) === "live-glow"
+    && (await html(page, "hasAttribute('data-brightness')")));
   // The dashboard's tiles (an account manager has no Reports page).
   await page.go("/", 4000);
   check("the charts drawn as lines, no type menu on the cards", (await html(page, "dataset.chartType")) === "line"
@@ -108,7 +99,18 @@ try {
   await page.ev("localStorage.setItem('lighthouse.appearance', JSON.stringify({ ...JSON.parse(localStorage.getItem('lighthouse.appearance')), wallpaper: 'photo-fjord' })); true");
   await page.go("/work", 3000);
   check("a photo kept from before: the plain workspace", !(await html(page, "dataset.wallpaper")), await html(page, "dataset.wallpaper"));
-  await page.ev("localStorage.setItem('lighthouse.appearance', JSON.stringify({ ...JSON.parse(localStorage.getItem('lighthouse.appearance')), wallpaper: 'nebula', chartType: 'default' })); true");
+  // A gradient kept from before they were taken out: the plain workspace too.
+  await page.ev("localStorage.setItem('lighthouse.appearance', JSON.stringify({ ...JSON.parse(localStorage.getItem('lighthouse.appearance')), wallpaper: 'nebula' })); true");
+  await page.go("/work", 3000);
+  check("a gradient kept from before (Nebula): the plain workspace", !(await html(page, "dataset.wallpaper")), await html(page, "dataset.wallpaper"));
+  // A blur kept from before it was taken out: the wallpaper sharp all the same, from before the page draws.
+  await page.ev("localStorage.setItem('lighthouse.appearance', JSON.stringify({ ...JSON.parse(localStorage.getItem('lighthouse.appearance')), wallpaper: 'live-glow', blur: 12 })); true");
+  await page.go("/work", 3000);
+  const glow = "document.querySelector('canvas[data-live-wallpaper]')";
+  await until(() => page.ev(`!!${glow}`));
+  check("a blur kept from before: the wallpaper sharp", (await page.ev(`getComputedStyle(${glow}).filter`)) === "none"
+    && !(await page.ev("document.documentElement.style.getPropertyValue('--wp-blur')")), await page.ev(`${glow} && getComputedStyle(${glow}).filter`));
+  await page.ev("localStorage.setItem('lighthouse.appearance', JSON.stringify({ ...JSON.parse(localStorage.getItem('lighthouse.appearance')), wallpaper: 'live-glow', chartType: 'default' })); true");
   // Default: every card's chart drawn the same way, bars, on one page as on the next (client, Nov 2026:
   // the Dashboard's trend card was an area beside My Projects' bars).
   const tileTypes = () => page.ev("[...document.querySelectorAll('[data-report-chart^=\"tile:\"]')].map((c) => c.dataset.chartShown)");
@@ -126,6 +128,9 @@ try {
   await page.click('[data-desktop-wallpaper="live-waves"]');
   check("Waves: drawn on its canvas, in place of the snow", Boolean(await until(() => page.ev(`!!document.querySelector('canvas[data-live-wallpaper="live-waves"]')`)))
     && (await html(page, "dataset.wallpaper")) === "live-waves");
+  await page.click('[data-desktop-wallpaper="classic"]');
+  check("None: the plain workspace again", Boolean(await until(() => page.ev("!document.documentElement.dataset.wallpaper && !document.querySelector('canvas[data-live-wallpaper]')"))));
+  await page.click('[data-desktop-wallpaper="live-waves"]');
   await page.click("[data-appearance-dialog] button", "Done");
   await sleep(600);
   if (SHOTS) await page.screenshot(`${SHOTS}/appearance-live.png`);
