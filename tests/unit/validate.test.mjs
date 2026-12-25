@@ -28,7 +28,7 @@ fails("phone: letters", rules.phone, "call me");
 passes("phone: with an extension, x203", rules.phone, "(214) 269-7488 x203");
 passes("phone: with an extension, ext. 15", rules.phone, "214-269-7488 ext. 15");
 fails("phone: an extension alone is not a number", rules.phone, "x203");
-check("reminder times run every quarter hour, 7:00 AM to 8:45 PM", REMINDER_TIMES[0] === "7:00 AM" && REMINDER_TIMES.includes("12:15 PM") && REMINDER_TIMES.at(-1) === "8:45 PM" && REMINDER_TIMES.length === 56, REMINDER_TIMES.join(","));
+check("reminder times run every quarter hour, 5:00 AM (West Coast call-backs, Jen) to 8:45 PM", REMINDER_TIMES[0] === "5:00 AM" && REMINDER_TIMES.includes("12:15 PM") && REMINDER_TIMES.at(-1) === "8:45 PM" && REMINDER_TIMES.length === 64, REMINDER_TIMES.join(","));
 check("…each a time the forms accept", REMINDER_TIMES.every((t) => rules.time12(t) === null));
 
 passes("date: valid", rules.date, "2026-10-14");

@@ -104,7 +104,8 @@ try {
   await sean.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 620, deviceScaleFactor: 1, mobile: false });
   await openEmail(sean);
   const fit = await sean.ev(`(() => { const d = document.querySelector('[role=dialog]').getBoundingClientRect();
-    const b = [...document.querySelectorAll('[role=dialog] form button')].map((x) => x.getBoundingClientRect());
+    // The form's own buttons, not one inside the fields (Talk to type), which scroll with them.
+    const b = [...document.querySelectorAll('[role=dialog] form button')].filter((x) => !x.closest('[data-email-fields]')).map((x) => x.getBoundingClientRect());
     const f = document.querySelector('[data-email-fields]');
     return { inDialog: b.every((r) => r.bottom <= d.bottom && r.top >= d.top), onScreen: b.every((r) => r.bottom <= innerHeight), fieldsScroll: f.scrollHeight > f.clientHeight }; })()`);
   check("Send and Cancel stay inside the dialog and on screen", fit.inDialog && fit.onScreen, JSON.stringify(fit));
