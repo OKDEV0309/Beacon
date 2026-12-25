@@ -1,4 +1,4 @@
-import { getInvoice, getOrg } from "@/features/billing/invoices";
+import { getInvoice, getOrg, invoiceSender } from "@/features/billing/invoices";
 import { renderInvoice } from "@/lib/invoice";
 import { getCurrentUser } from "@/lib/server/session";
 import { rolesForPath } from "@/lib/nav";
@@ -24,8 +24,9 @@ export async function GET(request, { params }) {
     const [found, org] = await Promise.all([getInvoice(Number(id)), getOrg()]);
     if (!found) return page(404, "<p>No such invoice.</p>");
     const { invoice, items, project } = found;
+    const sender = await invoiceSender(invoice).catch(() => null);
     return page(200, renderInvoice({
-      invoice, items, project: project?.name ?? "", client: project?.client ?? { name: "—" }, org, logo: "/brand/signature-marketing.png",
+      invoice, items, project: project?.name ?? "", client: project?.client ?? { name: "—" }, org, sender, logo: "/brand/signature-marketing.png",
       autoPrint: new URL(request.url).searchParams.get("print") === "1",
     }));
   } catch (err) {

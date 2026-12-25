@@ -4,7 +4,7 @@
  * payment due for monthly billing… For installments, the invoice can be created based on the upcoming installment
  * that's due (with notes on the invoice for all installments already paid)").
  *
- * Removes everything it made, and puts the invoice numbering back as it was.
+ * Removes everything it made, and puts the invoice numbering and the company's email and phone back as they were.
  *
  *   node tests/run.mjs tests/e2e/invoices.test.mjs
  */
@@ -24,6 +24,7 @@ const TODAY = sql(`select (now() at time zone public.business_tz())::date::text`
 const on = (n) => `(${lit(FROM)}::date + ${n})`;
 const at = (n) => `(${on(n)})::timestamp at time zone public.business_tz() + interval '10 hours'`;
 const numbering = sql(`select coalesce(value::text, '') from public.app_settings where key = 'invoices'`);
+const organization = sql(`select coalesce(value::text, '') from public.app_settings where key = 'organization'`);
 
 const company = Number(sql(`insert into public.companies (name, sales_rep_id, contact_name, city, state) values (${lit(`${TAG} Harbor Agency`)}, ${ADMIN}, 'Pat Contact', 'Springfield', 'IL') returning id`));
 const project = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, bill_lead_rate, bill_appointment_rate)
@@ -73,7 +74,8 @@ try {
   await admin.click(`[data-invoice-add-item="appointment"] button`, "Add appointment");
   await admin.click(`[data-invoice-add="list"]`);
   await admin.fill("[data-invoice-note]", "Thank you, pay by ACH");
-  await admin.click("[data-invoice-show-leads]");
+  // The leads listed by name to begin with (Sean, Dec 2026: "show the names of the appts & leads that apply").
+  check("the leads listed by name, ticked to begin with", await admin.ev(`document.querySelector('[data-invoice-show-leads]')?.checked === true`));
   check("added by hand, it counts", (await until(async () => (await lineQty("appts")) === "2", { timeout: 5000 })) && (await total()) === "$405.00", await total());
   await admin.click("[data-invoice-save]");
   const id = Number(await until(async () => (await admin.path())?.match(/^\/billing\/invoices\/(\d+)$/)?.[1], { timeout: 15000 }));
@@ -98,6 +100,10 @@ try {
   check("as a page to print or save as a PDF: number, client, lines, appointments, the leads, the note",
     page?.status === 200 && /#88001/.test(page.text) && /Harbor Agency/.test(page.text) && /\$405\.00/.test(page.text) && /Lakeside Diner/.test(page.text)
     && /Added By Hand/.test(page.text) && /Developed Lead/.test(page.text) && /pay by ACH/.test(page.text), page?.text?.slice(0, 200));
+  // Sean, Dec 2026: "show the email address for the sales rep sending the invoice": the client's Sales Rep.
+  const rep = sql(`select trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')) || '|' || email from public.users where id = ${ADMIN}`).split("|");
+  check("…from the client's Sales Rep, their name and email under the company's", new RegExp(`class="from">${rep[0]} · <a href="mailto:${rep[1].replace(".", "\\.")}">`).test(page?.text ?? ""),
+    page?.text?.match(/<div class="org">[\s\S]*?<\/div>/)?.[0]);
   await admin.go(`/billing/invoices/${id}`, 5000);
   check("the invoice's page shows it, unpaid", await until(() => admin.ev(`document.querySelector('[data-invoice-status]')?.dataset.invoiceStatus`), { timeout: 10000 }) === "unpaid");
 
@@ -159,6 +165,19 @@ try {
   const onPage = await until(() => admin.ev(`[...document.querySelectorAll('[data-client-invoice]')].map((a) => a.innerText.replace(/\\s+/g, ' '))`), { timeout: 15000 });
   check("the client's page lists its invoices", onPage?.length === 2 && onPage.some((r) => /88002/.test(r)) && onPage.some((r) => /88001.*void/.test(r)), JSON.stringify(onPage));
 
+  section("The company's email and phone, from Settings (Sean, Dec 2026: \"where is it pulling the phone # from\")");
+  await admin.go("/settings/general", 5000);
+  await until(() => admin.ev(`!!document.querySelector('input[name="org_phone"]')`), { timeout: 10000 });
+  check("Settings has the company's email and phone", await admin.ev(`!!document.querySelector('input[name="org_email"]') && !!document.querySelector('input[name="org_phone"]')`));
+  await admin.fill('input[name="org_phone"]', "(602) 555 0177");
+  await admin.fill('input[name="org_email"]', "");
+  await admin.click("button", "Save changes");
+  const kept = await until(async () => { const v = sql(`select (value->>'phone') || '|' || coalesce(value->>'email', 'null') from public.app_settings where key = 'organization'`); return v.startsWith("602-555-0177|") ? v : null; }, { timeout: 10000 });
+  check("saved: the phone as numbers are kept, the email blank to have none", kept === "602-555-0177|", kept ?? sql(`select value::text from public.app_settings where key = 'organization'`));
+  const reprint = await admin.ev(`fetch('/api/billing/invoices/${id}/print').then((r) => r.text())`);
+  const orgLine = reprint.match(/<div class="org">[\s\S]*?<p>(.*?)<\/p>/)?.[1] ?? "";
+  check("…the invoice says that, and no email", /602-555-0177/.test(orgLine) && !/@/.test(orgLine), orgLine);
+
   section("Not everyone's");
   const mike = await (await browser.newContext({ as: "mike@beacon.test" })).newPage({ width: 1300, height: 900 });
   await mike.go(`/billing/invoices/new?project=${project}&from=${FROM}&to=${TO}`, 5000);
@@ -178,6 +197,7 @@ try {
   sql(`delete from public.projects where id in (${project}, ${program})`);
   sql(`delete from public.companies where id = ${company}`);
   if (numbering) sql(`update public.app_settings set value = ${lit(numbering)}::jsonb where key = 'invoices'`);
+  if (organization) sql(`update public.app_settings set value = ${lit(organization)}::jsonb where key = 'organization'`);
   else sql(`delete from public.app_settings where key = 'invoices'`);
 }
 finish("invoices");

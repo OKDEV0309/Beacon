@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { check, currentAppUser, fail, logActivity, ok, s } from "@/lib/server/action-helpers";
 import { IDLE_CHOICES, IDLE_ROLES } from "@/lib/idle";
 import { createClient } from "@/lib/supabase/server";
+import { formatPhone } from "@/lib/format";
 import { schemas } from "@/lib/validate";
 
 /**
@@ -21,7 +22,13 @@ export async function saveSettings(prevState, formData) {
   const supabase = await createClient();
 
   const groups = [
-    { key: "organization", value: { name: s(formData, "org_name") } },
+    // The company's email and phone, on its invoices (Sean, Dec 2026: "where is it pulling the phone # from"):
+    // left blank, none (an empty string, so the one kept before goes).
+    { key: "organization", value: {
+      name: s(formData, "org_name"),
+      ...(formData.has("org_email") ? { email: s(formData, "org_email") ?? "" } : {}),
+      ...(formData.has("org_phone") ? { phone: s(formData, "org_phone") ? formatPhone(s(formData, "org_phone")) ?? s(formData, "org_phone") : "" } : {}),
+    } },
     {
       key: "branding",
       value: { product: s(formData, "product_name"), logo: s(formData, "logo") },

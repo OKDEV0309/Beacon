@@ -2,6 +2,7 @@
 
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { one } from "@/lib/server/query-helpers";
 import { statusLabel } from "@/lib/appointment-updates";
 import { draftFromBilling, draftFromInstallment } from "@/lib/invoice";
@@ -95,7 +96,24 @@ const invoiceOf = (r) => ({
   voided: Boolean(r.voided_at), createdAt: r.created_at,
   // Sent to the client (Sean, Dec 2026): seen on their Invoices page, their client's switch on. None before 20270614.
   sharedAt: r.shared_at ?? null,
+  createdBy: r.created_by ?? null,
 });
+
+/**
+ * Who the invoice is from, for its header (Sean, Dec 2026: "show the email address for the sales rep sending the
+ * invoice"): the client's Sales Rep, or, a client with none, whoever made it. { name, email }, or null. Read with the
+ * server's key once the invoice itself was read as the person signed in (a client's people can't read the users),
+ * and only the name and email leave.
+ */
+export async function invoiceSender(invoice) {
+  const db = createAdminClient() ?? (await createClient());
+  const { data: company } = await db.from("companies").select("sales_rep_id").eq("id", invoice.clientId).maybeSingle();
+  const id = company?.sales_rep_id ?? invoice.createdBy;
+  if (!id) return null;
+  const { data: u } = await db.from("users").select("first_name, last_name, email").eq("id", id).maybeSingle();
+  if (!u?.email) return null;
+  return { name: [u.first_name, u.last_name].filter(Boolean).join(" ").trim(), email: u.email };
+}
 
 /** An invoice whole: its lines, leads and appointments, project, client and whether it's paid. Null when not theirs. */
 export async function getInvoice(id) {

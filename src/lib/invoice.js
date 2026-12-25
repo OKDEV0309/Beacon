@@ -44,7 +44,8 @@ export function draftFromBilling(row, { from, to, today }) {
   }));
   return {
     id: null, number: null, projectId: row?.projectId ?? null, paymentId: null,
-    invoiceDate: today, dueDate: today, from, to, showLeads: false, note: "",
+    // The leads listed by name to begin with (Sean, Dec 2026: "show the names of the appts & leads that apply").
+    invoiceDate: today, dueDate: today, from, to, showLeads: true, note: "",
     lines: [
       { key: "leads", label: "Pre-qualified leads", qty: leads.filter((x) => x.billed).length, rate: Number(row?.leadRate ?? 0) },
       { key: "appts", label: "Appointments", qty: appts.filter((x) => x.billed).length, rate: Number(row?.apptRate ?? 0) },
@@ -107,7 +108,7 @@ const STYLE = `
 *{box-sizing:border-box}body{margin:0;padding:32px;background:#f3f4f6;font:14px/1.45 Arial,Helvetica,sans-serif;color:#111827}
 .sheet{max-width:820px;margin:0 auto;background:#fff;padding:40px 44px;border-radius:8px}
 .top{display:flex;justify-content:space-between;gap:24px;align-items:flex-start}
-.org img{height:48px}.org p{margin:6px 0 0;color:#4b5563;font-size:12px}
+.org img{height:48px}.org p{margin:6px 0 0;color:#4b5563;font-size:12px}.org .from{margin-top:2px}.org .from a{color:#0e7490;text-decoration:none}
 h1{margin:0;font-size:26px;letter-spacing:.12em;color:#0e7490;text-align:right}
 .meta{margin-top:8px;font-size:13px;text-align:right}.meta div{margin-top:2px}.meta b{display:inline-block;min-width:70px;color:#4b5563;font-weight:600}
 .to{margin-top:28px;display:flex;gap:48px}.to h2,.list h2{margin:0 0 4px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#6b7280}
@@ -126,9 +127,11 @@ const page = (title, body, { autoPrint = false } = {}) => `<!doctype html><html 
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${STYLE}</style></head>
 <body><div class="sheet">${body}</div>${autoPrint ? "<script>addEventListener('load', () => setTimeout(() => print(), 250));</script>" : ""}</body></html>`;
 
-const header = (org, logo, title, meta) => `<div class="top">
+// `sender`: who it's from, the client's Sales Rep (Sean, Dec 2026), their email under the company's line.
+const header = (org, logo, title, meta, sender = null) => `<div class="top">
 <div class="org">${logo ? `<img src="${esc(logo)}" alt="${esc(org.name)}">` : `<strong>${esc(org.name)}</strong>`}
-<p>${[org.name, org.email, org.phone].filter(Boolean).map(esc).join(" · ")}</p></div>
+<p>${[org.name, org.email, org.phone].filter(Boolean).map(esc).join(" · ")}</p>
+${sender?.email ? `<p class="from">${sender.name ? `${esc(sender.name)} · ` : ""}<a href="mailto:${esc(sender.email)}">${esc(sender.email)}</a></p>` : ""}</div>
 <div><h1>${esc(title)}</h1><div class="meta">${meta.filter(([, v]) => v).map(([k, v]) => `<div><b>${esc(k)}</b> ${esc(v)}</div>`).join("")}</div></div></div>`;
 
 const billTo = (client, project) => {
@@ -142,14 +145,15 @@ ${address.map((a) => `<p>${esc(a)}</p>`).join("")}</div>${project ? `<div><h2>Pr
  *   invoice  { number, invoiceDate, dueDate, from, to, lines, total, note, showLeads, voided }
  *   items    { kind, name, on, status, producer, billed }
  *   client   { name, contact, address, city, state, zip }; project its name; org { name, email, phone }; logo a URL
+ *   sender   { name, email }: who it's from (invoiceSender()), or null
  */
-export function renderInvoice({ invoice, items = [], client, project, org, logo, autoPrint = false }) {
+export function renderInvoice({ invoice, items = [], client, project, org, sender = null, logo, autoPrint = false }) {
   const appts = items.filter((i) => i.kind === "appointment");
   const leads = items.filter((i) => i.kind === "lead" && i.billed);
   const title = invoiceName(invoice.number);
   const body = `${header(org, logo, invoice.voided ? "VOID" : "INVOICE", [
     ["Invoice", invoice.number ? `#${invoice.number}` : ""], ["Date", day(invoice.invoiceDate)], ["Due", day(invoice.dueDate)], ["Period", days(invoice.from, invoice.to)],
-  ])}
+  ], sender)}
 ${billTo(client, project)}
 <table><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody>
 ${invoice.lines.map((l) => `<tr><td>${esc(l.label)}</td><td class="r">${qtyText(l.qty)}</td><td class="r">${money(l.rate)}</td><td class="r">${money(l.amount ?? lineAmount(l))}</td></tr>`).join("")}

@@ -60,6 +60,10 @@ check("the printed invoice: number, dates, client and address, lines and total",
   && /\$100\.00/.test(html) && /Pre-qualified leads/.test(html));
 check("…the appointments by name, status and producer; one not billed said so", /Lakeside Diner<\/td><td>Sold<\/td><td>Pat Producer/.test(html) && /Not billed \(Invalid\)/.test(html));
 check("…the leads only when asked, the note, and text escaped", !/Lead One/.test(html) && /Pay by ACH/.test(html) && /Appointments &lt;b&gt;/.test(html) && !/Appointments <b>/.test(html));
+const fromRep = renderInvoice({ invoice: { number: 3, invoiceDate: "2026-12-16", lines: [], total: 0 }, client: { name: "X" }, org: { name: "Signature Marketing" }, sender: { name: "Rachel <Rep>", email: "rachel@example.test" } });
+check("from its Sales Rep: their name and email, escaped", fromRep.includes('class="from">Rachel &lt;Rep&gt; · <a href="mailto:rachel@example.test">rachel@example.test</a>'));
+check("…and no line without one", !html.includes('class="from"'));
+check("a new invoice lists its leads by name to begin with", draftFromBilling({ leads: [], appts: [] }, { from: "2026-12-01", to: "2026-12-15", today: "2026-12-16" }).showLeads === true);
 const withLeads = renderInvoice({ invoice: { number: 2, invoiceDate: "2026-12-16", lines: [], total: 0, showLeads: true, voided: true }, items: [{ kind: "lead", name: "Lead One", on: "2026-12-02", billed: true }], client: { name: "X" }, org: { name: "Signature Marketing" } });
 check("…listed when asked; a voided one says VOID", /Lead One/.test(withLeads) && /VOID/.test(withLeads));
 

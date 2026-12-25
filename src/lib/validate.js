@@ -512,6 +512,8 @@ export const schemas = {
   // The mail server itself is set in the server's environment, not here.
   settings: {
     org_name: [required("Company name is required"), max(80)],
+    org_email: [email, max(120)],
+    org_phone: [phone],
     product_name: [max(40)],
     logo: [urlOrPath, max(200)],
     mail_from: [mailbox, max(120)],

@@ -62,6 +62,12 @@ export default function SettingsForm({ settings, mailServer }) {
             <Field label="Company name" required error={fe("org_name")}>
               <Input name="org_name" required maxLength={80} defaultValue={dv("org_name", org.name ?? "")} aria-invalid={inv("org_name")} />
             </Field>
+            <Field label="Company email" error={fe("org_email")} hint="On the invoices, beside the company's name. Blank: none.">
+              <Input name="org_email" type="email" maxLength={120} defaultValue={dv("org_email", org.email ?? "")} aria-invalid={inv("org_email")} />
+            </Field>
+            <Field label="Company phone" error={fe("org_phone")} hint="On the invoices too. Blank: none.">
+              <Input name="org_phone" type="tel" maxLength={30} defaultValue={dv("org_phone", org.phone ?? "")} aria-invalid={inv("org_phone")} />
+            </Field>
             <Field label="Product name" error={fe("product_name")}>
               <Input name="product_name" maxLength={40} defaultValue={dv("product_name", branding.product ?? "Lighthouse")} aria-invalid={inv("product_name")} />
             </Field>

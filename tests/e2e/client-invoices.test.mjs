@@ -75,6 +75,9 @@ try {
   check("its page, unpaid", await until(() => client.ev(`document.querySelector('[data-my-invoice-status]')?.dataset.myInvoiceStatus`), { timeout: 10000 }) === "unpaid");
   const page = await client.ev(`fetch('/api/billing/invoices/${unsent}/print').then(async (r) => ({ status: r.status, text: await r.text() }))`);
   check("…to print or save as a PDF", page?.status === 200 && /#88901/.test(page.text) && /\$120\.00/.test(page.text), page?.status);
+  // Their client has no Sales Rep: from whoever made it (Sean, Dec 2026: "the email address for the sales rep sending the invoice").
+  const maker = sql(`select email from public.users where id = ${ADMIN}`);
+  check("…with the email of who it's from, which a client can't otherwise read", page?.text?.includes(`href="mailto:${maker}"`), page?.text?.match(/<div class="org">[\s\S]*?<\/div>/)?.[0]);
 
   section("Taken back, or the switch off");
   await admin.go(`/billing/invoices/${unsent}`, 5000);
