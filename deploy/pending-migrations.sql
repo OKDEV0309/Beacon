@@ -1,8 +1,8 @@
 -- Lighthouse: the migrations live is missing (20270219 onwards), in order.
--- Built from supabase/migrations on 2026-12-09: 116 migration(s), oldest first, each as written.
+-- Built from supabase/migrations on 2026-12-09: 117 migration(s), oldest first, each as written.
 -- For LIVE. Each of these is safe to run again (tables and columns only if missing, policies dropped first,
 -- functions replaced), so it doesn't matter if some of them already went in.
--- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000, 20270529100000, 20270530100000, 20270531100000, 20270601100000, 20270602100000, 20270603100000, 20270604100000, 20270605100000, 20270606100000, 20270607100000, 20270608100000, 20270609100000, 20270610100000, 20270611100000, 20270612100000, 20270613100000.
+-- Contents: 20270219100000, 20270220100000, 20270221100000, 20270222100000, 20270223100000, 20270224100000, 20270225100000, 20270226100000, 20270227100000, 20270228100000, 20270301100000, 20270302100000, 20270303100000, 20270304100000, 20270305100000, 20270306100000, 20270307100000, 20270308100000, 20270309100000, 20270310100000, 20270311100000, 20270312100000, 20270313100000, 20270314100000, 20270315100000, 20270316100000, 20270317100000, 20270318100000, 20270319100000, 20270320100000, 20270321100000, 20270322100000, 20270323100000, 20270324100000, 20270325100000, 20270326100000, 20270327100000, 20270328100000, 20270328110000, 20270329100000, 20270330100000, 20270331100000, 20270401100000, 20270402100000, 20270403100000, 20270404100000, 20270405100000, 20270406100000, 20270407100000, 20270408100000, 20270409100000, 20270410100000, 20270411100000, 20270412100000, 20270413100000, 20270414100000, 20270415100000, 20270416100000, 20270417100000, 20270418100000, 20270419100000, 20270420100000, 20270421100000, 20270422100000, 20270423100000, 20270424100000, 20270425100000, 20270426100000, 20270427100000, 20270428100000, 20270429100000, 20270430100000, 20270501100000, 20270502100000, 20270503100000, 20270504100000, 20270505100000, 20270506100000, 20270507100000, 20270508100000, 20270509100000, 20270510100000, 20270511100000, 20270512100000, 20270513100000, 20270514100000, 20270515100000, 20270516100000, 20270517100000, 20270518100000, 20270519100000, 20270520100000, 20270521100000, 20270522100000, 20270523100000, 20270524100000, 20270525100000, 20270526100000, 20270527100000, 20270528100000, 20270529100000, 20270530100000, 20270531100000, 20270601100000, 20270602100000, 20270603100000, 20270604100000, 20270605100000, 20270606100000, 20270607100000, 20270608100000, 20270609100000, 20270610100000, 20270611100000, 20270612100000, 20270613100000, 20270614100000.
 -- Run it whole in the Supabase SQL editor. Not one transaction: each migration takes effect as it runs, so if one
 -- fails, the ones before it stay in, and its own section header below names where it stopped.
 
@@ -10188,5 +10188,92 @@ begin
 end $$;
 revoke all on function public.payments_due_rows(date) from public, anon;
 grant execute on function public.payments_due_rows(date) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ==============================================================================================================
+-- 20270614100000_client_invoices.sql
+-- ==============================================================================================================
+
+-- A client's invoices on their end (Sean, Dec 2026): "Can we set it up to where clients only have view of the invoices
+-- if/when they are sent? Or, an on/off switch at client level on admin side to allow billing info to show on their end?"
+-- Both: a client's people see an invoice only when its client's switch is on (an administrator's, off to start with)
+-- and the invoice has been sent to them (shared; emailing it will share it too), not voided.
+--
+--   companies.client_invoices      the switch: the client's people see the invoices sent to them
+--   invoices.shared_at, shared_by  sent to the client (when, by whom); null: not seen on their end
+--   invoice_share(id, on)          sent, or taken back (an administrator, or the client's Sales Rep)
+--   invoices / invoice_items read  as before, and a client's people for their own invoices sent to them
+--   my_invoices()                  a client's invoices sent to them, with whether each is paid
+--
+-- Safe to run more than once.
+
+alter table public.companies add column if not exists client_invoices boolean not null default false;
+comment on column public.companies.client_invoices is 'The client''s people see the invoices sent to them (Billing).';
+
+alter table public.invoices add column if not exists shared_at timestamptz;
+alter table public.invoices add column if not exists shared_by bigint references public.users(id) on delete set null;
+
+-- Whether the signed-in person is one of the client's people who sees this invoice.
+create or replace function public.invoice_client_sees(p_invoice bigint)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.invoices i join public.companies c on c.id = i.company_id
+     where i.id = p_invoice and i.shared_at is not null and i.voided_at is null and c.client_invoices
+       and public.app_role() = 'client' and c.id = public.app_company_id());
+$$;
+revoke execute on function public.invoice_client_sees(bigint) from public, anon;
+grant execute on function public.invoice_client_sees(bigint) to authenticated;
+
+drop policy if exists invoices_read on public.invoices;
+create policy invoices_read on public.invoices for select to authenticated
+  using (public.sees_project_funding(project_id) or public.invoice_client_sees(id));
+
+drop policy if exists invoice_items_read on public.invoice_items;
+create policy invoice_items_read on public.invoice_items for select to authenticated
+  using (exists (select 1 from public.invoices i where i.id = invoice_id and public.sees_project_funding(i.project_id))
+         or public.invoice_client_sees(invoice_id));
+
+create or replace function public.invoice_share(p_invoice bigint, p_on boolean)
+returns timestamptz
+language plpgsql volatile security definer set search_path = public as $$
+declare
+  v_me  bigint := public.app_user_id();
+  v_inv public.invoices%rowtype;
+begin
+  select * into v_inv from public.invoices where id = p_invoice for update;
+  if v_inv.id is null or not public.invoices_mine(v_inv.project_id) then
+    raise exception 'That invoice isn''t yours' using errcode = '42501';
+  end if;
+  if p_on and v_inv.voided_at is not null then
+    raise exception 'That invoice was voided' using errcode = '22023';
+  end if;
+  update public.invoices
+     set shared_at = case when p_on then coalesce(shared_at, now()) end,
+         shared_by = case when p_on then coalesce(shared_by, v_me) end
+   where id = p_invoice;
+  return case when p_on then coalesce(v_inv.shared_at, now()) end;
+end $$;
+revoke execute on function public.invoice_share(bigint, boolean) from public, anon;
+grant execute on function public.invoice_share(bigint, boolean) to authenticated;
+
+-- A client's invoices sent to them (their Invoices page), latest first, each with its project and whether it's paid.
+create or replace function public.my_invoices()
+returns table(id bigint, number integer, project text, invoice_date date, due_date date, period_from date, period_to date,
+              total numeric, paid_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select i.id, i.number, p.name, i.invoice_date, i.due_date, i.period_from, i.period_to, i.total,
+         (select pp.paid_at from public.project_payments pp
+           where (pp.invoice_id = i.id or pp.id = i.payment_id) and pp.removed_at is null
+           order by (pp.invoice_id = i.id) desc limit 1)
+    from public.invoices i
+    join public.projects p on p.id = i.project_id
+   where public.invoice_client_sees(i.id)
+   order by i.invoice_date desc, i.number desc
+   limit 500;
+$$;
+revoke execute on function public.my_invoices() from public, anon;
+grant execute on function public.my_invoices() to authenticated;
 
 notify pgrst, 'reload schema';

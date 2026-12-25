@@ -93,6 +93,8 @@ const invoiceOf = (r) => ({
   invoiceDate: r.invoice_date, dueDate: r.due_date ?? null, from: r.period_from ?? null, to: r.period_to ?? null,
   showLeads: Boolean(r.show_leads), lines: r.lines ?? [], total: Number(r.total ?? 0), note: r.note ?? "",
   voided: Boolean(r.voided_at), createdAt: r.created_at,
+  // Sent to the client (Sean, Dec 2026): seen on their Invoices page, their client's switch on. None before 20270614.
+  sharedAt: r.shared_at ?? null,
 });
 
 /** An invoice whole: its lines, leads and appointments, project, client and whether it's paid. Null when not theirs. */
@@ -102,10 +104,12 @@ export async function getInvoice(id) {
   if (error && MISSING.includes(error.code)) return null;
   if (error) throw error;
   if (!data) return null;
-  const [project, funding, { data: items }, { data: pays }] = await Promise.all([
+  const [project, funding, { data: items }, { data: pays }, { data: company }] = await Promise.all([
     projectInfo(supabase, data.project_id), fundingOf(supabase, data.project_id),
     supabase.from("invoice_items").select("*").eq("invoice_id", id).order("sort"),
     supabase.from("project_payments").select("id, kind, paid_at, removed_at, invoice_id").or(`invoice_id.eq.${id}${data.payment_id ? `,id.eq.${data.payment_id}` : ""}`),
+    // Whether the client's people see their invoices (the switch on their client page). Null before 20270614.
+    supabase.from("companies").select("client_invoices").eq("id", data.company_id).maybeSingle(),
   ]);
   const pay = (pays ?? []).find((p) => p.invoice_id === id) ?? (pays ?? []).find((p) => p.id === data.payment_id) ?? null;
   return {
@@ -117,6 +121,7 @@ export async function getInvoice(id) {
     project, funding,
     paidAt: pay?.paid_at ?? null,
     paymentId: pay?.id ?? null,
+    clientSees: company?.client_invoices ?? null,
     canEdit: await canInvoice(data.project_id),
   };
 }
@@ -166,4 +171,19 @@ export async function getSummary({ clientId, from, to }) {
     client: { id: client.id, name: client.name, contact: client.contact_name, address: client.address, city: client.city, state: client.state, zip: client.zip },
     invoices: (data ?? []).map((r) => ({ ...invoiceOf(r), project: one(r.project)?.name ?? "—" })),
   };
+}
+
+/**
+ * A client's own invoices, those sent to them (their Invoices page; Sean, Dec 2026), latest first, each with whether
+ * it's paid. Empty while their switch is off; null before migration 20270614100000.
+ */
+export async function getMyInvoices() {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("my_invoices");
+  if (error && MISSING.includes(error.code)) return null;
+  if (error) throw error;
+  return (data ?? []).map((r) => ({
+    id: r.id, number: r.number, project: r.project, invoiceDate: r.invoice_date, dueDate: r.due_date ?? null,
+    from: r.period_from ?? null, to: r.period_to ?? null, total: Number(r.total ?? 0), paidAt: r.paid_at ?? null,
+  }));
 }

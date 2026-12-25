@@ -325,7 +325,7 @@ function Invoices({ invoices, shown, numbers, days, summary }) {
                     <td className="px-3 py-2 text-muted-foreground">{i.project}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{i.from && i.to ? `${mediumDate(i.from)} – ${mediumDate(i.to)}` : i.paymentId ? "Installment" : "—"}</td>
                     <td className={cn(num, "font-semibold")}>{usd(i.total)}</td>
-                    <td className="px-3 py-2">{i.voided ? <ToneBadge tone="rose">Void</ToneBadge> : i.paidAt ? <ToneBadge tone="emerald">Paid</ToneBadge> : <ToneBadge tone="amber">Unpaid</ToneBadge>}</td>
+                    <td className="px-3 py-2">{i.voided ? <ToneBadge tone="rose">Void</ToneBadge> : i.paidAt ? <ToneBadge tone="emerald">Paid</ToneBadge> : <ToneBadge tone="amber">Unpaid</ToneBadge>}{!i.voided && i.sharedAt ? <span className="ml-1.5" data-billing-invoice-sent><ToneBadge tone="sky">Sent</ToneBadge></span> : null}</td>
                   </tr>
                 ))}
               </tbody>

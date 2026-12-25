@@ -35,6 +35,9 @@ const ACTION_LABEL = {
   "invoice.create": "Made an invoice",
   "invoice.update": "Changed an invoice",
   "invoice.void": "Voided an invoice",
+  "invoice.share": "Sent an invoice to the client",
+  "invoice.unshare": "Took an invoice back from the client",
+  "client.invoices": "Turned a client's invoices on or off",
   "client.removal_forgotten": "Took a name off a client's removal list",
   // Before Dec 2026 every call; now only the ones that develop something (below).
   "lead.call": "Recorded a call",

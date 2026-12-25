@@ -47,14 +47,17 @@ export function rolesForPath(pathname) {
  * an account manager only when they are a client's Sales Rep (Sean, Nov 2026: Payments Due).
  */
 export const showsItem = (item, role, user = null) =>
-  item.roles.includes(role) && !(item.salesReps && role === "manager" && !user?.salesRep);
+  item.roles.includes(role) && !(item.salesReps && role === "manager" && !user?.salesRep)
+  // A client's Invoices (Sean, Dec 2026): only when an administrator has turned them on for the client.
+  && !(item.clientInvoices && role === "client" && !user?.clientInvoices);
 
 /** Whether `user` may open `pathname`: as rolesForPath() says, and its section's Sales Rep rule. Null when unlisted. */
 export function mayOpen(pathname, role, user = null) {
   const roles = rolesForPath(pathname);
   if (!roles) return null;
-  const item = navGroups.flatMap((g) => g.items).find((i) => i.salesReps && (pathname === i.href || pathname.startsWith(`${i.href}/`)));
-  return roles.includes(role) && !(item && role === "manager" && !user?.salesRep);
+  const item = navGroups.flatMap((g) => g.items).find((i) => (i.salesReps || i.clientInvoices) && (pathname === i.href || pathname.startsWith(`${i.href}/`)));
+  return roles.includes(role) && !(item?.salesReps && role === "manager" && !user?.salesRep)
+    && !(item?.clientInvoices && role === "client" && !user?.clientInvoices);
 }
 
 export const navGroups = [
@@ -87,6 +90,8 @@ export const navGroups = [
       // Billing (Sean, Dec 2026): what each project produced in the days billed (leads developed, appointments held), by
       // name, and what a prior invoice has billed already. The same people as Payments Due.
       { href: "/billing", label: "Billing", icon: Receipt, roles: ["admin", "manager"], salesReps: true },
+      // A client's invoices (Sean, Dec 2026): those sent to them, when their switch (on their client page) is on.
+      { href: "/invoices", label: "Invoices", icon: Receipt, roles: ["client"], clientInvoices: true },
     ],
   },
   {

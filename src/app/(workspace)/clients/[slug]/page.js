@@ -36,6 +36,7 @@ import { currentTerm } from "@/lib/signature-select";
 import { listClientRemovals } from "@/features/removals/queries";
 import RemovalList from "@/features/removals/components/removal-list";
 import { getClientInvoices } from "@/features/billing/invoices";
+import ClientInvoicesSwitch from "@/features/billing/components/client-invoices-switch";
 import { invoiceName } from "@/lib/invoice";
 import { usd } from "@/lib/funding";
 
@@ -143,6 +144,10 @@ export default async function ClientProfile({ params, searchParams }) {
               <Field label="Sales Rep">{c.salesRep ? <span data-client-sales-rep>{c.salesRep}</span> : null}</Field>
               {/* Program Funding's reminders (client, Nov 2026): per client, for all its projects. */}
               <Field label="Payment reminders"><PaymentRemindersSwitch companyId={c.id} on={c.raw?.payment_reminders} /></Field>
+              {/* Their people see the invoices sent to them (Sean, Dec 2026: "an on/off switch at client level"). */}
+              {me?.role === "admin" && c.raw && "client_invoices" in c.raw ? (
+                <Field label="Invoices on their end"><ClientInvoicesSwitch companyId={c.id} on={c.raw.client_invoices} /></Field>
+              ) : null}
               <Field label="Account manager">{c.manager}</Field>
               <Field label="Primary contact">{c.contact}</Field>
               <Field label="Agency group"><span data-agency-group>{c.group}</span></Field>

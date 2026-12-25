@@ -11,12 +11,14 @@ const page = (status, html) => new Response(html, {
 
 /**
  * An invoice as a page to print or save as a PDF (Sean, Dec 2026), read as the person signed in (an administrator, or
- * the client's Sales Rep). ?print=1 opens the print dialog by itself.
+ * the client's Sales Rep, or the client's people once it's sent to them). ?print=1 opens the print dialog by itself.
  */
 export async function GET(request, { params }) {
   const { id } = await params;
   const me = await getCurrentUser();
-  if (!me || !rolesForPath("/billing")?.includes(me.role)) return page(403, "<p>You don't have access to invoices.</p>");
+  // Staff who see Billing; a client's people for the invoices sent to them, their switch on (RLS: invoice_client_sees()).
+  const client = me?.role === "client" && me.clientInvoices;
+  if (!me || !(client || rolesForPath("/billing")?.includes(me.role))) return page(403, "<p>You don't have access to invoices.</p>");
   if (!/^[1-9]\d{0,17}$/.test(id)) return page(404, "<p>No such invoice.</p>");
   try {
     const [found, org] = await Promise.all([getInvoice(Number(id)), getOrg()]);

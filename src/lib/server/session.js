@@ -44,9 +44,16 @@ export const getCurrentUser = cache(async function getCurrentUser() {
 
   // A client's Signature Select (Sean, Nov 2026): the term now and when it ends; `ended` when their access
   // has stopped (their last term over, none since).
-  const select = data.role === "client"
-    ? ((await supabase.rpc("my_select")).data?.[0] ?? null)
-    : null;
+  // …and whether they see the invoices sent to them (Sean, Dec 2026: an administrator's switch on their client). Off
+  // until migration 20270614100000 is in (the column missing reads as off).
+  const [select, clientInvoices] = data.role === "client"
+    ? await Promise.all([
+      supabase.rpc("my_select").then((r) => r.data?.[0] ?? null),
+      data.company_id
+        ? supabase.from("companies").select("client_invoices").eq("id", data.company_id).maybeSingle().then((r) => Boolean(r.data?.client_invoices))
+        : false,
+    ])
+    : [null, false];
 
   // An administrator signed in as them (lib/server/view-as.js): who, for the banner.
   const viewAs = await readViewAs(authId);
@@ -55,6 +62,7 @@ export const getCurrentUser = cache(async function getCurrentUser() {
     ...data,
     viewingAs: viewAs ? { adminName: viewAs.admin.name } : null,
     salesRep,
+    clientInvoices,
     signatureSelect: select ? { plan: select.plan, startsOn: select.starts_on, endsOn: select.ends_on, ended: Boolean(select.ended) } : null,
     company: one(data.company),
     name: fullName(data),

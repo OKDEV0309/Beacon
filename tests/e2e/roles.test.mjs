@@ -19,11 +19,20 @@ import path from "node:path";
 import { check, finish, section, sleep, until } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
-import { navGroups, rolesForPath } from "../../src/lib/nav.js";
+import { mayOpen, navGroups, showsItem } from "../../src/lib/nav.js";
 
 const SHOTS = process.env.SHOTS;
 const ACCOUNTS = { admin: "admin@beacon.test", manager: "sean@beacon.test", agent: "agent@beacon.test", client: "client@beacon.test" };
 const PAGES = navGroups.flatMap((g) => g.items);
+// What decides a menu item besides the role, as the session has it: a manager's being a client's Sales Rep (Payments
+// Due, Billing), a client's Invoices switch (Sean, Dec 2026).
+const FLAGS = Object.fromEntries(Object.entries(ACCOUNTS).map(([role, email]) => {
+  const id = sql(`select id from public.users where email = ${lit(email)}`);
+  return [role, {
+    salesRep: sql(`select public.is_sales_rep(${id})`) === "t",
+    clientInvoices: sql(`select coalesce((select c.client_invoices from public.users u join public.companies c on c.id = u.company_id where u.id = ${id}), false)`) === "t",
+  }];
+}));
 const ERROR = /Something went wrong|Taking a moment longer|Application error|This page could not be found/i;
 const DENIED = /don.t have access to this page/i;
 
@@ -41,12 +50,12 @@ async function open(page, href) {
 
 section("Part 1: every role, every page");
 for (const [role, page] of Object.entries(pages)) {
-  const allowed = PAGES.filter((p) => p.roles.includes(role));
+  const allowed = PAGES.filter((p) => showsItem(p, role, FLAGS[role]));
   const fails = [];
   for (const p of PAGES) {
     const text = (await open(page, p.href)) ?? "";
     // No rule for a path (the dashboard) means anyone signed in may open it.
-    const may = (rolesForPath(p.href) ?? p.roles).includes(role);
+    const may = mayOpen(p.href, role, FLAGS[role]) ?? p.roles.includes(role);
     if (ERROR.test(text)) fails.push(`${p.href} shows an error`);
     else if (may && DENIED.test(text)) fails.push(`${p.href} wrongly denied`);
     else if (!may && !DENIED.test(text)) fails.push(`${p.href} should be denied`);

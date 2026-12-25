@@ -62,3 +62,36 @@ export async function setFirstInvoiceNumber(prevState, formData) {
   refresh();
   return ok({ first: Number(raw) });
 }
+
+/**
+ * An invoice sent to the client, or taken back (Sean, Dec 2026: "clients only have view of the invoices if/when they
+ * are sent"): their people see it on their Invoices page while their client's switch is on.
+ */
+export async function shareInvoice(id, on) {
+  const no = await allowed();
+  if (no) return fail(no);
+  if (!ID.test(String(id))) return fail("No such invoice.");
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("invoice_share", { p_invoice: Number(id), p_on: Boolean(on) });
+  if (error) return fail(error.message);
+  await logActivity(supabase, on ? "invoice.share" : "invoice.unshare", { entity: "invoice", entityId: Number(id) });
+  refresh();
+  revalidatePath("/invoices", "layout");
+  return ok({ sharedAt: data ?? null });
+}
+
+/** A client's people seeing the invoices sent to them, on or off (administrators; Sean: "on/off switch at client level"). */
+export async function setClientInvoices(companyId, on) {
+  const me = await getCurrentUser();
+  if (me?.role !== "admin") return fail("Only an administrator changes this.");
+  if (await viewingAsNow()) return fail("Not while viewing as someone else.");
+  if (!ID.test(String(companyId))) return fail("That client couldn't be found.");
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("companies").update({ client_invoices: Boolean(on) }).eq("id", Number(companyId)).select("id").maybeSingle();
+  if (error) return fail(error.message);
+  if (!data) return fail("Nothing was saved: that client may have been deleted.");
+  await logActivity(supabase, "client.invoices", { entity: "company", entityId: Number(companyId), detail: on ? "on" : "off" });
+  revalidatePath("/clients", "layout");
+  revalidatePath("/billing", "layout");
+  return ok({ on: Boolean(on) });
+}
