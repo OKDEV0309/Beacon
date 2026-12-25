@@ -133,6 +133,13 @@ try {
   await mike.key("Enter");
   check("their answer comes up for the others by itself", Boolean(await until(() => sean.ev(`document.querySelector('[data-group-thread] [role=log]')?.innerText.includes('Morning all')`), { timeout: 12000 })));
   check("…no adding people for someone who didn't start it", !(await mike.ev(`!!document.querySelector('[data-group-add]')`)));
+  // Sean, Dec 2026: "X is not in line" with the group's buttons.
+  const line = await sean.ev(`(() => {
+    const r = (el) => el.getBoundingClientRect();
+    const x = r(document.querySelector('[data-chat-window] [data-dialog-close]')), b = r(document.querySelector('[data-group-leave]'));
+    return { gap: Math.round(x.left - b.right), off: Math.abs((x.top + x.bottom) / 2 - (b.top + b.bottom) / 2), size: Math.round(x.height) };
+  })()`);
+  check("the window's × in line with the group's buttons, as big, not touching them", line.off <= 1 && line.size === 36 && line.gap >= 8, JSON.stringify(line));
   check("emoji and GIF buttons in a group too", await sean.ev(`!!document.querySelector('[data-group-thread] [data-emoji-open]') && !!document.querySelector('[data-group-thread] [data-gif-open]')`));
   const mikeApi = await signIn("mike@beacon.test");
   const { error: gifErr } = await mikeApi.sb.rpc("chat_group_send", { p_group: Number(GROUP), p_body: "", p_attachment: { kind: "gif", url: "https://media.giphy.com/media/dock-test/giphy.gif", width: 200, height: 150, title: "dock-test" } });

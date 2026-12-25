@@ -134,7 +134,8 @@ const passWheelToLists = (node) => {
 const typedInto = (el) => el?.tagName === "TEXTAREA" || el?.isContentEditable
   || (el?.tagName === "INPUT" && !["range", "checkbox", "radio", "color", "button", "submit", "reset", "file"].includes(el.type));
 
-function DialogContent({ className, children, veil = 1, veilBlur = 0, side = false, ...props }) {
+// closeClassName places the × (e.g. in line with a header's buttons, as the chat window's is).
+function DialogContent({ className, closeClassName, children, veil = 1, veilBlur = 0, side = false, ...props }) {
   const { open, setOpen } = useContext(DialogState);
   const reduced = useReducedMotion();
   const phone = usePhone();
@@ -212,7 +213,7 @@ function DialogContent({ className, children, veil = 1, veilBlur = 0, side = fal
                   </div>
                 ) : null}
                 {children}
-                <DialogPrimitive.Close className="absolute right-4 top-4 rounded-md p-0.5 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40">
+                <DialogPrimitive.Close data-dialog-close className={cn("absolute right-4 top-4 rounded-md p-0.5 text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40", closeClassName)}>
                   <X className="size-4" />
                   <span className="sr-only">Close</span>
                 </DialogPrimitive.Close>

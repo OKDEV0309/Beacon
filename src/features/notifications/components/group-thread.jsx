@@ -156,7 +156,7 @@ export default function GroupThread({ groupId, people = [], onLeft, onBack, list
   let lastDay = null;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-group-thread={groupId}>
-      <header className="flex items-center gap-3 border-b border-[var(--panel-border)] px-4 py-3 pr-12">
+      <header className="flex items-center gap-3 border-b border-[var(--panel-border)] px-4 py-3 pr-15">
         {onBack ? (
           <Button size="icon" variant="ghost" className="sm:hidden" aria-label="Back to the conversations" onClick={onBack}>
             <ArrowLeft className="size-4" />

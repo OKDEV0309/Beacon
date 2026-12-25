@@ -182,7 +182,8 @@ export default function ChatWindow({ open, onOpenChange }) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-chat-window className="max-h-[min(88svh,52rem)] gap-0 overflow-hidden px-0 pt-0 sm:max-h-[min(88svh,52rem)] sm:max-w-5xl">
+      {/* The × a header button among the others: as big, and on their line (Sean, Dec 2026: "X is not in line"). */}
+      <DialogContent data-chat-window closeClassName="right-3 top-4 flex size-9 sm:top-3 items-center justify-center p-0" className="max-h-[min(88svh,52rem)] gap-0 overflow-hidden px-0 pt-0 sm:max-h-[min(88svh,52rem)] sm:max-w-5xl">
         <DialogTitle className="sr-only">Chat</DialogTitle>
         <DialogDescription className="sr-only">Your conversations and group chats</DialogDescription>
         {/* As tall as the conversation needs (the list beside it doesn't make it taller: it scrolls), from a start. */}
@@ -190,7 +191,7 @@ export default function ChatWindow({ open, onOpenChange }) {
         <div className={cn("flex min-h-[min(26rem,80svh)] flex-1", mode === "group" && "min-h-[min(44rem,84svh)]")}>
           {/* The conversations (on a phone: until one is picked). */}
           <aside className={cn("flex min-h-0 w-full flex-col border-r border-[var(--panel-border)] sm:w-80 sm:shrink-0 sm:[contain:size]", picked && "hidden sm:flex")}>
-            <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4 pr-12 sm:pr-4">
+            <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4 pr-15 sm:pr-4">
               {mode === "list" ? (
                 <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight">
                   <MessageSquare className="size-4 text-primary" /> Chat
@@ -342,7 +343,7 @@ export default function ChatWindow({ open, onOpenChange }) {
                 onLeft={() => { setPicked(null); load(); }} />
             ) : chat ? (
               <>
-                <header className="flex items-center gap-3 border-b border-[var(--panel-border)] px-4 py-3 pr-12">
+                <header className="flex items-center gap-3 border-b border-[var(--panel-border)] px-4 py-3 pr-15">
                   <Button size="icon" variant="ghost" className="sm:hidden" aria-label="Back to the conversations" onClick={() => setPicked(null)}>
                     <ArrowLeft className="size-4" />
                   </Button>
