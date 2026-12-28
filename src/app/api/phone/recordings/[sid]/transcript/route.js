@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/server/session";
-import { canCall } from "@/lib/server/twilio";
+import { canCall, phoneSettings } from "@/lib/server/twilio";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { startCallTranscript, transcriptsReady } from "@/lib/server/call-transcripts";
 import { fullName } from "@/lib/format";
@@ -29,6 +29,11 @@ export async function POST(request, { params }) {
   }
   if (!transcriptsReady()) {
     return NextResponse.json({ error: "Call transcripts aren't set up on the server yet: an administrator adds Twilio's Intelligence Service (TWILIO_INTELLIGENCE_SERVICE_SID)." }, { status: 503 });
+  }
+
+  // Turned off for everyone (Settings › Call Recording; Sean, Dec 2026): Twilio bills each one, so none asked for.
+  if (!(await phoneSettings(admin)).transcribe) {
+    return NextResponse.json({ error: "Call transcripts are turned off (Settings › Call Recording)." }, { status: 409 });
   }
 
   const { data: who } = await admin.from("users").select("first_name, last_name").eq("id", rec.user_id).maybeSingle();

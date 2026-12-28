@@ -102,7 +102,7 @@ export async function saveIdleSettings(prevState, formData) {
 /**
  * Call Recording (Sean, Nov 2026): record every call on the Lighthouse phone from the moment it is
  * answered, without pressing Record; and, with it, "This call may be recorded" said to the other
- * person first. Administrators only. Phones pick it up with their next calling token (minutes).
+ * person first; and whether recorded calls are transcribed (Dec 2026). Administrators only. Phones pick it up with their next calling token (minutes).
  */
 export async function savePhoneSettings(prevState, formData) {
   const supabase = await createClient();
@@ -110,13 +110,15 @@ export async function savePhoneSettings(prevState, formData) {
   if (me?.role !== "admin") return fail("Only an administrator sets this.");
   const recordAll = formData.get("record_all") === "on";
   const notice = formData.get("record_notice") === "on";
+  // Sent to Twilio to be transcribed, or not (Sean, Dec 2026: to stop the billing for it).
+  const transcribe = formData.get("transcribe") === "on";
   const { data: current } = await supabase.from("app_settings").select("value").eq("key", "phone").maybeSingle();
   // Off, the notice box is greyed and not sent: its choice is kept for when it is turned on again.
-  const value = { ...(current?.value ?? {}), record_all: recordAll, record_notice: recordAll ? notice : current?.value?.record_notice === true };
+  const value = { ...(current?.value ?? {}), record_all: recordAll, record_notice: recordAll ? notice : current?.value?.record_notice === true, transcribe };
   const { error } = await supabase.from("app_settings").upsert({ key: "phone", value, updated_at: new Date().toISOString() });
   if (error) return fail(error);
   await logActivity(supabase, "settings.phone", {
-    detail: recordAll ? `every call recorded${notice ? ", with the notice" : ", no notice"}` : "calls recorded only with Record",
+    detail: `${recordAll ? `every call recorded${notice ? ", with the notice" : ", no notice"}` : "calls recorded only with Record"}; ${transcribe ? "transcribed" : "not transcribed"}`,
     userId: me.id,
   });
   revalidatePath("/settings/[area]", "page");

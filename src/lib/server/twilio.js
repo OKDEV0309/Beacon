@@ -38,12 +38,14 @@ export const canCall = (user) => Boolean(user) && CALLS_ROLES.includes(user.role
  * admin client: the voice webhook has no one signed in):
  *   recordAll  every call recorded from the moment it is answered, without pressing Record
  *   notice     with it, "this call may be recorded" said to the other person first
+ *   transcribe recorded calls sent to Twilio to be transcribed (billed a minute); on unless turned off
+ *              (Sean, Dec 2026: "globally turn it off to stop billing on it")
  */
 export async function phoneSettings(db) {
-  if (!db) return { recordAll: false, notice: false };
+  if (!db) return { recordAll: false, notice: false, transcribe: true };
   const { data } = await db.from("app_settings").select("value").eq("key", "phone").maybeSingle();
   const recordAll = data?.value?.record_all === true;
-  return { recordAll, notice: recordAll && data?.value?.record_notice === true };
+  return { recordAll, notice: recordAll && data?.value?.record_notice === true, transcribe: data?.value?.transcribe !== false };
 }
 
 /**

@@ -365,6 +365,8 @@ async function tellOfRecording(admin, params, query, origin) {
       const { data: who } = await admin.from("users").select("*").eq("id", user).maybeSingle();
       // Not for someone whose calls an administrator has said aren't recorded and transcribed (Sean, Dec 2026).
       if (who?.record_calls === false) return;
+      // Nor while transcribing is turned off for everyone (Settings › Call Recording; Sean, Dec 2026).
+      if (!(await phoneSettings(admin)).transcribe) return;
       await startCallTranscript(admin, { recordingSid: sid, callerName: fullName(who) || null });
     });
   }

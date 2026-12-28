@@ -4,7 +4,7 @@
  * (each side named); the Conversation says so; Twilio's "ready" (which it doesn't sign) is only a
  * nudge, so an unknown transcript does nothing; a ready one is read and kept as lines, shown on the
  * open Conversation on request; and a transcript whose "ready" never came is caught up on when the
- * lead is looked at.
+ * lead is looked at; and none sent while "Transcribe recorded calls" is off (Dec 2026).
  *
  * Needs the app started with Twilio keys and:
  *   TWILIO_INTELLIGENCE_SERVICE_SID=GA00000000000000000000000000000000  TWILIO_INTELLIGENCE_URL=http://127.0.0.1:4810
@@ -74,8 +74,9 @@ const call = () => {
     values (${lit(`CA${hex(32)}`)}, ${lit(parent)}, ${SEAN}, 'out', '+1${MOBILE}', 'completed', now() - interval '2 minutes', now(), 95, ${lead})`);
   return parent;
 };
-const PARENTS = [call(), call(), call()];
-const RECS = [`RE${hex(32)}`, `RE${hex(32)}`, `RE${hex(32)}`];
+const PARENTS = [call(), call(), call(), call()];
+const RECS = [`RE${hex(32)}`, `RE${hex(32)}`, `RE${hex(32)}`, `RE${hex(32)}`];
+const phoneBefore = sql("select value::text from public.app_settings where key = 'phone'") || null;
 
 const recorded = async (parent, rec) => {
   const url = `${APP_URL}/api/twilio/voice?step=recorded&user=${SEAN}`;
@@ -153,7 +154,19 @@ try {
   check("…and the Conversation says so", Boolean(await when(sean, `document.querySelectorAll('[data-call-transcript-status="transcribing"]').length >= 1 && !document.querySelector('[data-call-transcript-status="none"]')`)));
   const again = await sean.ev(`fetch('/api/phone/recordings/${RECS[2]}/transcript', { method: 'POST' }).then((r) => r.json())`);
   check("…asked again while under way: says so, and Twilio isn't asked twice", again?.status === "transcribing" && asked.transcripts.filter((t) => t.form.CustomerKey === RECS[2]).length === 1, JSON.stringify(again));
+
+  section("Transcribing turned off for everyone (Sean, Dec 2026: to stop the billing)");
+  sql(`insert into public.app_settings (key, value) values ('phone', '{"transcribe": false}'::jsonb)
+    on conflict (key) do update set value = public.app_settings.value || '{"transcribe": false}'::jsonb`);
+  const sentBefore = asked.transcripts.length;
+  check("a recording done is still kept", (await recorded(PARENTS[3], RECS[3])) === 204 && Boolean(await until(() => row(RECS[3]), { timeout: 10000 })));
+  await sleep(2500);
+  check("…but not sent to be transcribed", asked.transcripts.length === sentBefore && !row(RECS[3]).transcript_status, JSON.stringify(row(RECS[3])));
+  const off = await sean.ev(`fetch('/api/phone/recordings/${RECS[3]}/transcript', { method: 'POST' }).then(async (r) => ({ code: r.status, ...(await r.json()) }))`);
+  check("…nor on request: says it's turned off", off?.code === 409 && /turned off/.test(off?.error ?? "") && asked.transcripts.length === sentBefore, JSON.stringify(off));
 } finally {
+  sql(phoneBefore ? `insert into public.app_settings (key, value) values ('phone', ${lit(phoneBefore)}::jsonb) on conflict (key) do update set value = excluded.value`
+    : "delete from public.app_settings where key = 'phone'");
   browser.close();
   stand.close();
   sql(`delete from public.notifications where user_id = ${SEAN} and body like ${lit(`%${TAG}%`)}`);
