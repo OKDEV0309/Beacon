@@ -125,7 +125,8 @@ export async function loadLeadSheet(admin, leadId, callRecordId = null, { origin
     logo: origin ? `${origin}/brand/signature-marketing.png` : null,
     client: one(project?.company)?.name ?? null,
     project: project?.name ?? null,
-    producer: lead.producer_name || project?.contact_name || null,
+    // Who its appointment is with when the client has picked one (Sean, Dec 2026), as on the lead's own page.
+    producer: appt?.rep_name || lead.producer_name || project?.contact_name || null,
     listSource: lead.list_source,
     rep: fullName(rep) || null,
     // Who it's with: as the client has said, else the project's contact (Sean, Dec 2026).

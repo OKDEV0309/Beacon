@@ -498,9 +498,11 @@ export default async function LeadSheet({ params, searchParams }) {
                   ? <Link href={`/projects/${r.project.id}`} className="hover:text-primary">{r.project.name}</Link>
                   : r.project.name
               ) : null],
-              // The client's agent taking this project's leads and appointments: the
-              // name's own producer when an import gave one, else the project's contact.
-              ["Producer name", r.producer_name || r.project?.contact_name],
+              // The client's agent taking this project's leads and appointments: who its appointment
+              // is with when the client has picked one (Sean, Dec 2026: "the old producer name still
+              // shows at the top"), else the name's own producer when an import gave one, else the
+              // project's contact.
+              ["Producer name", openAppt?.rep_name || r.producer_name || r.project?.contact_name],
               ["List source", r.list_source],
             ].map(([label, value]) => (
               <div key={label} data-banner-item={label} className="min-w-0">

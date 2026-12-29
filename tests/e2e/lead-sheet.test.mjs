@@ -40,9 +40,9 @@ const APPT = Number(sql(`insert into public.projects (name, company_id, project_
   values (${lit(`${TAG} Appointments`)}, ${company}, ${typeId("APPT")}, 1, ${lit(SHEET_TO)}, 'Jacob Termini') returning id`));
 sql(`insert into public.project_assignments (project_id, ae_user_id) values (${APPT}, ${MIKE})`);
 const lead = Number(sql(`insert into public.leads (company_name, contact_name, phone, address, city, state, zip, sic_code, location, employees,
-    sales_volume, ein, years_in_business, project_id, assigned_user_id)
+    sales_volume, ein, years_in_business, project_id, assigned_user_id, producer_name)
   values (${lit(`${TAG} A & Sons Elect`)}, 'Daniel', '602-555-0101', '12 Main St', 'Phoenix', 'AZ', '85004', '1731', '3', '14',
-    '$2.1M', '98-7654321', '12', ${APPT}, ${MIKE}) returning id`));
+    '$2.1M', '98-7654321', '12', ${APPT}, ${MIKE}, 'Tess Imported') returning id`));
 sql(`insert into public.lead_notes (lead_id, notes) values (${lead}, 'INTERNAL-SECRET owner is hard. OLD-HISTORY 9/1/26 seanf: left vm')`);
 sql(`insert into public.insurance_details (lead_id, ultimate_xdate, agency_name, pkg_xdate) values (${lead}, '2027-03-01', 'Garry Insurance', '2027-03-01')`);
 const clientCompany = sql(`select coalesce(company_id::text, 'null') from public.users where id=${CLIENT_USER}`);
@@ -78,6 +78,7 @@ try {
   section("The email");
   check("the sheet is emailed", Boolean(await until(() => sent(SHEET_TO).length === 1, { timeout: 15000 })));
   const body = sent(SHEET_TO)[0] ? plain(sent(SHEET_TO)[0]) : "";
+  check("the Producer name is the list's own, none being picked for the appointment yet", body.includes("Producer name: Tess Imported"), body.match(/Producer name: [^\n]*/)?.[0]);
   check("“Client notes” are the note written now", body.includes(`Client notes: ${NOTE}`), body.slice(body.indexOf("NOTES"), body.indexOf("NOTES") + 200));
   check("…never the call notes, the internal notes or the old system's", !/INTERNAL-CALL-NOTE|INTERNAL-SECRET|OLD-HISTORY|Call notes/.test(body));
   check("nothing says when it was entered", !/\bWhen\b/.test(body) && !body.includes(new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }).replace(",", "")));
@@ -133,10 +134,17 @@ try {
   const stampRe = /\n(\d{1,2}\/\d{1,2}\/\d{2} [a-z0-9._-]+:) $/;
   check("stepping into them begins a new line under them, with the day and who is writing", begun.startsWith(`${NOTE}\n`) && stampRe.test(begun), JSON.stringify(begun));
   await mike.ev(`(() => { const t = document.querySelector('textarea[data-client-note]'); t.value += 'Moved to 11am, Henry has a conflict'; })()`);
+  // The client has since picked the producer taking it (Sean, Dec 2026: the email "still says" the list's).
+  sql(`update public.appointments set rep_name = 'Josh Producer' where lead_id = ${lead}`);
   await typeDay(mike, tomorrow);
   await mike.fill('select[name="appt_time"]', "11:00 AM");
   await mike.click("button", "Save:");
   const trail = `${NOTE}\n${begun.match(stampRe)?.[1]} Moved to 11am, Henry has a conflict`;
+  const moved = await until(() => sent(SHEET_TO)[1] ?? null, { timeout: 15000 });
+  const movedBody = moved ? plain(moved) : "";
+  check("moved: the email's Producer name and With are the producer the client picked",
+    movedBody.includes("Producer name: Josh Producer") && movedBody.includes("With: Josh Producer") && !movedBody.includes("Tess Imported"),
+    JSON.stringify([movedBody.match(/Producer name: [^\n]*/)?.[0], movedBody.match(/With: [^\n]*/)?.[0], sent(SHEET_TO).length]));
   check("saved: the earlier notes, then the new line, stamped", Boolean(await until(() => sql(`select client_note from public.leads where id = ${lead}`) === trail, { timeout: 10000 })),
     sql(`select coalesce(client_note, '') from public.leads where id = ${lead}`));
   await mike.go(`/leads/${lead}`, 4000);
