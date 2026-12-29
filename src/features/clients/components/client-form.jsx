@@ -26,8 +26,8 @@ const EMPTY = { ok: false, data: null, error: null, fieldErrors: null, values: n
  * chosen from: the national carrier group it belongs to, for reports.
  * `zones`: the time zones ([{ id, name }]) it can be in. Its start and end
  * dates and its status (Active, Paused, Completed) show on the Clients list.
- * `reps`: the administrators and managers ([{ id, name, role }]) who can be its
- * Sales Rep (Sean, Oct 2026) and can hear about it: those ticked get the
+ * `reps`: the administrators and managers ([{ id, name, role, canRep }]): those
+ * with canRep can be its Sales Rep (Sean, Oct and Dec 2026), and all can hear about it: those ticked get the
  * notifications about the client and its projects, by notification or by
  * email too; with nobody ticked, its Sales Rep does.
  */
@@ -145,7 +145,8 @@ export default function ClientForm({ client, groups = [], zones = [], reps = [],
             <Field label="Sales Rep" error={fe("sales_rep_id")} className="sm:col-span-2">
               <Select name="sales_rep_id" value={rep} onChange={(e) => setRep(e.target.value)} aria-invalid={invalid("sales_rep_id")} data-sales-rep>
                 <option value="">Not set</option>
-                {reps.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.role}</option>)}
+                {/* Administrators and the managers ticked Sales Rep (Sean, Dec 2026), and whoever it is now. */}
+                {reps.filter((r) => r.canRep !== false || String(r.id) === rep).map((r) => <option key={r.id} value={r.id}>{r.name} · {r.role}</option>)}
               </Select>
             </Field>
             <Field label="Status" error={fe("status")} className="sm:col-span-2">

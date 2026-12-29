@@ -297,6 +297,25 @@ export default function UserForm({ user, options, pay, hourly, trigger }) {
               </fieldset>
             ) : null}
 
+            {/* Sean, Dec 2026: the managers offered as a client's Sales Rep (administrators always are). */}
+            {role === "manager" ? (
+              <div className="sm:col-span-2">
+                <input type="hidden" name="sales_rep_shown" value="1" />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="sales_rep" value="on" data-user-sales-rep
+                    defaultChecked={user?.sales_rep === true}
+                    key={`${user?.id ?? "new"}-sr-${user?.sales_rep}`}
+                    className="mt-0.5 size-4 accent-[var(--primary)]" />
+                  <span>
+                    Sales Rep
+                    <span className="block text-xs text-muted-foreground">
+                      Offered as a client&apos;s Sales Rep on Clients and List Builder. Administrators always are.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            ) : null}
+
             {/* Sean, Dec 2026: an administrator gets the notifications about their own clients, or (ticked) all of them. */}
             {role === "admin" ? (
               <div className="sm:col-span-2">

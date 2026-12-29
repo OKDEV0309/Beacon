@@ -38,7 +38,7 @@ export default async function ListBuilderPage({ searchParams }) {
     staff ? getSalesReps() : [],
     staff ? listLinks() : [],
     staff ? requestOrigin() : "",
-    // The filter: administrators and clients' Sales Reps (Sean, Dec 2026); a link's Sales Rep: any administrator or manager.
+    // The filter: administrators and clients' Sales Reps (Sean, Dec 2026); a link's Sales Rep: an administrator or a manager ticked Sales Rep.
     staff ? getRepFilterOptions() : [],
   ]);
   const clientOptions = clients.map((c) => ({ value: String(c.id), label: c.name }));
@@ -102,7 +102,7 @@ export default async function ListBuilderPage({ searchParams }) {
           <Card>
             <SectionHeader label="Links for prospects" icon={Link2}
               action={<span className="text-xs text-muted-foreground">They fill in a request without signing in; it comes to the link&apos;s Sales Rep</span>} />
-            <ProspectLinks links={links} reps={reps} clients={clientOptions} origin={origin} />
+            <ProspectLinks links={links} reps={reps.filter((r) => r.canRep)} clients={clientOptions} origin={origin} />
           </Card>
         ) : null}
       </div>

@@ -259,13 +259,23 @@ export async function getMyWorkload() {
   return { leads: Number(data?.lead_count) || 0, appts: Number(data?.appt_count) || 0 };
 }
 
-/** Who can own a client (its Sales Rep) or hear about it: the active administrators and managers. */
+/**
+ * The active administrators and managers, who can hear about a client; `canRep` marks those offered as its Sales Rep
+ * (Sean, Dec 2026: "only show sales reps or Admins and not all the managers"): every administrator, and the managers
+ * ticked Sales Rep on Users & Access. Until migration 20270617 has run on a database, every manager is offered, as before.
+ */
 export async function getSalesReps() {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("users").select("id, first_name, last_name, email, role")
+  const list = (cols) => supabase.from("users").select(cols)
     .in("role", ["admin", "manager"]).eq("status", "active").order("first_name").order("last_name");
+  let { data, error } = await list("id, first_name, last_name, email, role, sales_rep");
+  const flagged = !error;
+  if (error) ({ data, error } = await list("id, first_name, last_name, email, role"));
   if (error) throw error;
-  return (data ?? []).map((u) => ({ id: u.id, name: fullName(u), role: ROLE_LABEL[u.role] ?? u.role }));
+  return (data ?? []).map((u) => ({
+    id: u.id, name: fullName(u), role: ROLE_LABEL[u.role] ?? u.role,
+    canRep: u.role === "admin" || !flagged || u.sales_rep === true,
+  }));
 }
 
 /**

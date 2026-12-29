@@ -95,6 +95,17 @@ export async function saveCompany(prevState, formData) {
   };
   // A state as its two letters ("az" -> "AZ").
   if (payload.state) payload.state = payload.state.toUpperCase();
+  // Its Sales Rep: an administrator, or a manager ticked Sales Rep on Users & Access (Sean, Dec 2026); the one it has
+  // now may stay. Before migration 20270617 any manager may be.
+  if (payload.sales_rep_id) {
+    const { data: who, error: noFlag } = await supabase.from("users").select("role, sales_rep").eq("id", payload.sales_rep_id).maybeSingle();
+    if (!noFlag && who?.role === "manager" && who.sales_rep === false) {
+      const { data: was } = id ? await supabase.from("companies").select("sales_rep_id").eq("id", id).maybeSingle() : { data: null };
+      if (was?.sales_rep_id !== payload.sales_rep_id) {
+        return fail("Only an administrator or a manager marked Sales Rep (Users & Access) can be a client's Sales Rep.", { sales_rep_id: "Not a Sales Rep: tick Sales Rep on their Users & Access first" }, values);
+      }
+    }
+  }
   const { data: saved, error } = id
     ? await supabase.from("companies").update(payload).eq("id", id).select("id").maybeSingle()
     : await supabase.from("companies").insert(payload).select("id").maybeSingle();

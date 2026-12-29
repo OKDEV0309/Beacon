@@ -2,7 +2,8 @@
  * The Sales Rep filters' names (Sean, Dec 2026: "the only names that come up on the drop-down are people classified as
  * sales reps or Admins"): the administrators and anyone who is a client's Sales Rep, on every page with that filter;
  * a manager who is nobody's Sales Rep isn't offered. A manager looking sees the same names (every client's Sales Rep,
- * not only those of the clients they see). Choosing a client's Sales Rep still offers every administrator and manager.
+ * not only those of the clients they see). Choosing a client's Sales Rep offers the administrators and the managers
+ * ticked Sales Rep, and its current one (sales-rep-pick.test.mjs).
  *
  * Changes nothing.
  *
@@ -14,7 +15,7 @@ import { launchBrowser } from "../support/browser.mjs";
 
 const name = (u) => `${u.first_name} ${u.last_name}`;
 const people = JSON.parse(sql(`select coalesce(json_agg(json_build_object('id', u.id, 'first_name', u.first_name, 'last_name', u.last_name, 'role', u.role,
-  'rep', exists (select 1 from public.companies c where c.sales_rep_id = u.id and c.deleted_at is null))), '[]')::text
+  'rep', exists (select 1 from public.companies c where c.sales_rep_id = u.id and c.deleted_at is null), 'flagged', u.sales_rep)), '[]')::text
   from public.users u where u.role in ('admin', 'manager') and u.status = 'active' and u.deleted_at is null`));
 const want = people.filter((u) => u.role === "admin" || u.rep).map(name).sort();
 const notWanted = people.filter((u) => u.role !== "admin" && !u.rep).map(name);
@@ -59,7 +60,7 @@ try {
   const projectNames = await until(() => admin.ev(`(() => { const s = document.querySelector('select[aria-label="Filter by Sales Rep"]'); return s ? [...s.options].map((o) => o.textContent.trim()).filter((t) => t !== 'All') : null; })()`), { timeout: 15000 });
   onlyReps("Projects", projectNames);
 
-  section("Choosing a client's Sales Rep: every administrator and manager, as before");
+  section("Choosing a client's Sales Rep: administrators and managers ticked Sales Rep (and its own)");
   await admin.go(`/clients/${slug}`, 6000);
   await until(async () => {
     if (await admin.ev(`!!document.querySelector('select[data-sales-rep]')`)) return true;
@@ -67,8 +68,10 @@ try {
     await new Promise((r) => setTimeout(r, 400));
     return null;
   }, { timeout: 15000 });
-  const formNames = await until(() => admin.ev(`(() => { const s = document.querySelector('select[data-sales-rep]'); return s ? [...s.options].map((o) => o.textContent.split(' · ')[0].trim()).filter((t) => t !== 'Not set') : null; })()`), { timeout: 15000 });
-  check("the client form still offers a manager who is nobody's Sales Rep yet", notWanted.every((n) => formNames?.includes(n)), JSON.stringify(formNames));
+  const formIds = await until(() => admin.ev(`(() => { const s = document.querySelector('select[data-sales-rep]'); return s ? [...s.options].map((o) => Number(o.value)).filter(Boolean) : null; })()`), { timeout: 15000 });
+  const own = Number(sql(`select coalesce(sales_rep_id, 0) from public.companies where deleted_at is null order by id limit 1`));
+  const offerable = new Set(people.filter((u) => u.role === "admin" || u.flagged).map((u) => u.id).concat(own ? [own] : []));
+  check("the client form offers only those", (formIds ?? []).length > 0 && formIds.every((i) => offerable.has(i)) && [...offerable].every((i) => formIds.includes(i)), JSON.stringify({ formIds, offerable: [...offerable] }));
 
   section("A manager looking");
   const mike = await (await browser.newContext({ as: "mike@beacon.test" })).newPage({ width: 1500, height: 1100 });

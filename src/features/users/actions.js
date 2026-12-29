@@ -121,6 +121,13 @@ export async function saveUser(prevState, formData) {
     if (!noRecord) payload.record_calls = formData.get("record_calls") === "on";
   }
 
+  // A manager offered as a client's Sales Rep, or not (Sean, Dec 2026). Needs migration 20270617: until it has run on
+  // a database, the account saves without it.
+  if (payload.role === "manager" && formData.has("sales_rep_shown")) {
+    const { error: noSalesRep } = await supabase.from("users").select("sales_rep").limit(1);
+    if (!noSalesRep) payload.sales_rep = formData.get("sales_rep") === "on";
+  }
+
   // An extension on the managers' line rings one person (Sean, Nov 2026), so no two administrators or managers may
   // share one. Anyone else's may be the same as someone's (Sean, Dec 2026: a client given a manager's extension).
   if (payload.phone_ext && ["admin", "manager"].includes(payload.role)) {
