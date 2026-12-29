@@ -706,8 +706,12 @@ export function PhoneProvider({ children, tracked = false }) {
     if (ringing) setMini(false);
   }, [ringing]);
 
-  const context = useMemo(() => ({ openPhone, ring, active }), [openPhone, ring, active]);
   const who = call?.lead?.co ? call.lead : lead;
+  // `onCall`: the business a call is with while one is on (the Scratchpad's time stamp names it).
+  const onCallId = active ? who?.id ?? null : null;
+  const onCallCo = active ? who?.co ?? null : null;
+  const context = useMemo(() => ({ openPhone, ring, active, onCall: onCallCo ? { id: onCallId, co: onCallCo } : null }),
+    [openPhone, ring, active, onCallId, onCallCo]);
   const callLabel = call?.test ? "Test call" : call?.dir === "in" || line.can.hangUp ? "On the call" : "In your calling app";
   const ringingOut = active && !call.answeredAt;
 

@@ -15,6 +15,7 @@ import IdleGuard from "@/features/auth/components/idle-guard";
 import ExpandRowGuard from "@/components/layout/expand-row-guard";
 import { idleLimitFor } from "@/lib/idle";
 import { PhoneProvider } from "@/features/phone/phone";
+import { ScratchpadProvider } from "@/features/scratchpad/scratchpad";
 import NavigationProgress from "@/components/layout/navigation-progress";
 import ScreenTrail from "@/components/layout/screen-trail";
 import LiveFeed from "@/features/notifications/components/live-feed";
@@ -85,7 +86,8 @@ export default function WorkspaceShell({ children }) {
       </div>
     </div>
   );
-  return calls ? <PhoneProvider tracked={tracked}>{shell}</PhoneProvider> : shell;
+  // The Scratchpad (Sean, Dec 2026), for the same people: inside the phone, so its time stamp can name the call's business.
+  return calls ? <PhoneProvider tracked={tracked}><ScratchpadProvider userId={user.id}>{shell}</ScratchpadProvider></PhoneProvider> : shell;
 }
 
 /** A client's Signature Select over, not renewed: their access to Lighthouse stops until it is. */

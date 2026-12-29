@@ -2119,3 +2119,24 @@ html[data-cursor-live][data-cursor-live] :is(:disabled, [aria-disabled="true"], 
   .nav-gesture-orb, .nav-gesture-arrow, .nav-gesture-edge { animation: none !important; transition: none; }
   .nav-gesture-sweep { display: none; }
 }
+
+/* Scratchpad (Sean, Dec 2026: "make it look like a notepad with the ruler lines"): a pad's paper, its pale blue rules
+   one text line apart (28px, scratchpad.jsx's LINE), and the red margin line down the left. */
+.scratch-paper {
+  --scratch-paper: #fffbe8;
+  --scratch-rule: rgb(96 140 210 / 0.32);
+  --scratch-margin: rgb(220 70 70 / 0.5);
+  --scratch-ink: #1c2433;
+  --scratch-text: #1c2433;
+  background-color: var(--scratch-paper);
+  background-image:
+    linear-gradient(to right, transparent 2.75rem, var(--scratch-margin) 2.75rem, var(--scratch-margin) calc(2.75rem + 1.5px), transparent calc(2.75rem + 1.5px)),
+    repeating-linear-gradient(to bottom, transparent 0 27px, var(--scratch-rule) 27px 28px);
+}
+.dark .scratch-paper {
+  --scratch-paper: hsl(222 28% 12%);
+  --scratch-rule: rgb(140 180 240 / 0.16);
+  --scratch-margin: rgb(248 113 113 / 0.38);
+  --scratch-ink: #e6e9f2;
+  --scratch-text: #e6e9f2;
+}
