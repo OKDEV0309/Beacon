@@ -42,6 +42,20 @@ try {
   check("pointing at Leads prefetches just that page", await until(async () => (await rscFetches(page, "/leads")) >= 1, { timeout: 4000 }), `${await rscFetches(page, "/leads")}`);
   check("…and nothing else", (await rscFetches(page)) - (await rscFetches(page, "/leads")) <= 1, `${await rscFetches(page)} in all`);
 
+  section("Each sidebar section lists its screens A–Z, Dashboard first");
+  const shown = await page.ev(`JSON.stringify([...document.querySelectorAll('aside [data-nav-group]')].map((h) => ({
+    group: h.innerText.trim(),
+    items: [...h.nextElementSibling.querySelectorAll('a')].map((a) => a.innerText.trim().split('\\n')[0]),
+  })))`);
+  const groups = JSON.parse(shown);
+  check("the sidebar shows its sections", groups.length >= 4, shown);
+  check("Dashboard is the first item", groups[0]?.items[0] === "Dashboard", groups[0]?.items.join(", "));
+  for (const g of groups) {
+    const rest = g.group.toLowerCase() === "workspace" ? g.items.slice(1) : g.items;
+    const sorted = [...rest].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+    check(`${g.group}: A–Z (${g.items.length} items)`, rest.join("|") === sorted.join("|"), g.items.join(", "));
+  }
+
   section("Every tab, clicked in turn, shows its page");
   for (const round of [1, 2]) {
     const missed = [];

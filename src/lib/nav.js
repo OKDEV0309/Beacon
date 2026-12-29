@@ -60,7 +60,7 @@ export function mayOpen(pathname, role, user = null) {
     && !(item?.clientInvoices && role === "client" && !user?.clientInvoices);
 }
 
-export const navGroups = [
+const groupsAsWritten = [
   {
     label: "Workspace",
     items: [
@@ -165,3 +165,9 @@ export const navGroups = [
     ],
   },
 ];
+
+// Each section lists its screens A–Z (Sean's ask, 12/29) so a long section like
+// Data & Insights is easy to scan. Dashboard stays first: it's the home screen.
+const PINNED = new Set(["/"]);
+const byLabel = (a, b) => (PINNED.has(b.href) - PINNED.has(a.href)) || a.label.localeCompare(b.label, "en", { sensitivity: "base" });
+export const navGroups = groupsAsWritten.map((g) => ({ ...g, items: [...g.items].sort(byLabel) }));
