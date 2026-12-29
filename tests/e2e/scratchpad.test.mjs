@@ -106,6 +106,51 @@ try {
   check("deleted: one page left, the first", Boolean(await until(() => rows().length === 1 && rows()[0].body.startsWith("Fusion Air"), { timeout: 8000 })), JSON.stringify(rows()));
   check("…shown as 1 of 1", Boolean(await until(() => mike.ev(`document.querySelector('[data-scratchpad-page]').dataset.scratchpadPage === '1/1'`))));
 
+  section("The lead template (Sean, Dec 2026: the managers' training sheet)");
+  const lead = (expr) => sql(`select ${expr} from public.scratchpad_pages where user_id = ${MIKE} order by position, id limit 1`);
+  await mike.click("[data-scratchpad-kind='lead']");
+  check("the page turns into the template: Business Name, then the training sheet's lines", Boolean(await until(() => mike.ev(`(() => {
+    const b = document.querySelector('[data-scratchpad-lead="1"]'); if (!b) return false;
+    return [...b.querySelectorAll('label > span')].map((s) => s.textContent).join('|')
+      === 'Business Name:|Contact:|Dec Maker:|X-Date:|Carriers:|Agent:|Employees:|Autos:|How Long with Agent:'; })()`))));
+  check("…a block for each call, three to begin with", (await mike.ev(`document.querySelectorAll('[data-scratchpad-lead]').length`)) === 3);
+  check("…inside the page, nothing cut off at the sides", await mike.ev(`(() => { const p = document.querySelector('[data-scratchpad-paper]'); const f = p.querySelector('[data-scratchpad-lead="1"]').getBoundingClientRect();
+    const r = p.getBoundingClientRect(); return p.scrollWidth <= p.clientWidth && f.left >= r.left + 8 && f.right <= r.right; })()`));
+  check("…on plain paper, the lines under each label", await mike.ev(`(() => { const p = document.querySelector('${W} .scratch-paper');
+    return getComputedStyle(p).backgroundImage === 'none' && parseFloat(getComputedStyle(document.querySelector('[data-scratchpad-field]')).borderBottomWidth) >= 1; })()`));
+  await mike.fill(`[data-scratchpad-lead="1"] [data-scratchpad-field="business"]`, "Desert Plumbing");
+  await mike.key("Enter");
+  check("Enter goes on to the next line", (await mike.ev(`document.activeElement?.dataset.scratchpadField`)) === "contact");
+  await mike.fill(`[data-scratchpad-lead="1"] [data-scratchpad-field="contact"]`, "Rosa, owner");
+  await mike.fill(`[data-scratchpad-lead="2"] [data-scratchpad-field="xdate"]`, "4/1");
+  check("kept with the account, as a template page", Boolean(await until(() => lead("kind") === "lead"
+    && lead("lead->'blocks'->0->>'business'") === "Desert Plumbing" && lead("lead->'blocks'->0->>'contact'") === "Rosa, owner"
+    && lead("lead->'blocks'->1->>'xdate'") === "4/1", { timeout: 8000 })), lead("lead::text"));
+  check("…the lined page's notes left as they were", lead("body").startsWith("Fusion Air"));
+  await mike.click("[data-scratchpad-tool]", "Draw");
+  await stroke({ x: 200, y: 70 }, { x: 330, y: 74 });
+  check("written on with the pen: kept with the template", Boolean(await until(() => lead("jsonb_array_length(lead->'ink')") === "1", { timeout: 8000 })) && lead("jsonb_array_length(ink)") === "0");
+  await mike.click("[data-scratchpad-tool]", "Type");
+  await mike.click("[data-scratchpad-kind='lines']");
+  check("back to lined whenever they like: the notes, without the template's writing", Boolean(await until(() => mike.ev(`document.querySelector('[data-scratchpad-text]')?.value.startsWith('Fusion Air')
+    && document.querySelector('[data-scratchpad-canvas]').dataset.strokes === '0'`))));
+  check("…saved as lined", Boolean(await until(() => lead("kind") === "lines", { timeout: 8000 })));
+  await mike.click("[data-scratchpad-kind='lead']");
+  check("and the template again, as it was left", Boolean(await until(() => mike.ev(`document.querySelector('[data-scratchpad-lead="1"] [data-scratchpad-field="business"]')?.value === 'Desert Plumbing'
+    && document.querySelector('[data-scratchpad-canvas]').dataset.strokes === '1'`))));
+  await mike.click("[data-scratchpad-add-lead]");
+  check("Add another lead: a fourth block", Boolean(await until(() => mike.ev(`document.querySelectorAll('[data-scratchpad-lead]').length === 4`)))
+    && Boolean(await until(() => lead("lead->>'n'") === "4", { timeout: 8000 })));
+  await mike.click("[data-scratchpad-new]");
+  check("a new page from a template page is a template too", Boolean(await until(() => mike.ev(`document.querySelector('[data-scratchpad-page]').dataset.scratchpadPage === '2/2'
+    && !!document.querySelector('[data-scratchpad-lead="1"]') && document.querySelector('[data-scratchpad-kind="lead"]').getAttribute('aria-checked') === 'true'`))));
+  await mike.click("[data-scratchpad-prev]");
+  await mike.ev(`localStorage.removeItem('lighthouse-scratchpad:${MIKE}')`);
+  await mike.go("/work", 5000);
+  check("after a reload, from the account: still the template, with what was typed", Boolean(await until(() => mike.ev(`document.querySelector('[data-scratchpad-lead="1"] [data-scratchpad-field="business"]')?.value === 'Desert Plumbing'
+    && document.querySelectorAll('[data-scratchpad-lead]').length === 4`))));
+  check("…the blank template page not kept", rows().length === 1);
+
   section("Closing it");
   await mike.click("[data-scratchpad-close]");
   check("closed, and stays closed after a reload", Boolean(await until(() => mike.ev(`!document.querySelector('${W}')`))));

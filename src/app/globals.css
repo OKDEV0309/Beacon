@@ -2140,3 +2140,7 @@ html[data-cursor-live][data-cursor-live] :is(:disabled, [aria-disabled="true"], 
   --scratch-ink: #e6e9f2;
   --scratch-text: #e6e9f2;
 }
+/* The Scratchpad's lead template (Sean, Dec 2026, the training sheet): plain paper, its lines drawn under each label. */
+.scratch-paper { --scratch-line: rgb(28 36 51 / 0.75); }
+.dark .scratch-paper { --scratch-line: rgb(230 233 242 / 0.5); }
+.scratch-paper.scratch-plain { background-image: none; }

@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  ChevronLeft, ChevronRight, Clock, Copy, Eraser, GripHorizontal, Keyboard, NotebookPen, PenLine, Plus, Trash2, Undo2, X,
+  AlignJustify, ChevronLeft, ChevronRight, ClipboardList, Clock, Copy, Eraser, GripHorizontal, Keyboard, NotebookPen, PenLine, Plus, Trash2, Undo2, X,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { usePhone } from "@/features/phone/phone";
@@ -15,6 +15,11 @@ import { cn } from "@/lib/utils";
  * like a notepad with the ruler lines"): opened from the top bar by the phone, for the staff who call. A ruled page to
  * type on, or to write and draw on with a pen, a finger or the mouse; as many pages as they like; a time stamp that
  * names the business when a call is on, so a note can be matched to its call later.
+ *
+ * A page is lined, or the lead template (Sean, Dec 2026: the sheet managers are given in training, "to get them in the
+ * habit of the basic info to gather on their calls"): Business Name, Contact, Dec Maker, X-Date, Carriers, Agent,
+ * Employees, Autos and How Long with Agent, a block for each call, typed on or written on. A page switches between the
+ * two whenever they like; what is on each is kept apart, so going back and forth loses nothing.
  *
  * Kept with their account (scratchpad_pages, theirs alone), so it follows them to another computer; a copy on this
  * computer too, so nothing typed is lost between saves or offline. Without the table yet (the code deployed before
@@ -40,13 +45,37 @@ const cacheKey = (userId) => `lighthouse-scratchpad:${userId}`;
 const openKey = (userId) => `lighthouse-scratchpad-open:${userId}`;
 const BOX_KEY = "lighthouse-scratchpad-box";
 
+/** The database without a column yet (a migration not run): PostgREST's "not in the schema cache", or Postgres's own. */
+const missingColumn = (error) => Boolean(error) && (error.code === "PGRST204" || error.code === "42703" || /column .* does not exist|schema cache/i.test(error.message ?? ""));
+
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or blocked */ } },
 };
+// The lead template's lines, in the training sheet's order, Business Name on top (Sean, Dec 2026).
+export const LEAD_FIELDS = [
+  ["business", "Business Name"], ["contact", "Contact"], ["decMaker", "Dec Maker"], ["xdate", "X-Date"], ["carriers", "Carriers"],
+  ["agent", "Agent"], ["employees", "Employees"], ["autos", "Autos"], ["howLong", "How Long with Agent"],
+];
+const ROW = 30; // a line of the template
+const BLOCK_HEAD = 26;
+const BLOCK_GAP = 14;
+const BLOCK = BLOCK_HEAD + LEAD_FIELDS.length * ROW + BLOCK_GAP;
+const MIN_BLOCKS = 3;
+const blocksShown = (lead) => Math.max(MIN_BLOCKS, Number(lead?.n) || 0, lead?.blocks?.length ?? 0);
+const filled = (b) => Boolean(b) && LEAD_FIELDS.some(([k]) => String(b[k] ?? "").trim());
+/** The template's blocks as text: each filled line as "Label: what was typed", a blank line between calls. */
+export const leadText = (lead) => (lead?.blocks ?? []).filter(filled)
+  .map((b) => LEAD_FIELDS.filter(([k]) => String(b[k] ?? "").trim()).map(([k, l]) => `${l}: ${String(b[k]).trim()}`).join("\n"))
+  .join("\n\n");
+
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`);
-const blank = () => ({ key: newKey(), id: null, body: "", ink: [], rev: 0 });
-const isEmpty = (p) => !p.body && !p.ink?.length;
+const blank = (kind = "lines") => ({ key: newKey(), id: null, kind, body: "", ink: [], lead: {}, rev: 0 });
+const isLead = (p) => p?.kind === "lead";
+const isEmpty = (p) => !p.body && !p.ink?.length && !p.lead?.ink?.length && !(p.lead?.blocks ?? []).some(filled);
+/** What is drawn on the page as it shows now (the template keeps its own), and the change that sets it. */
+const inkOf = (p) => (isLead(p) ? p.lead?.ink ?? [] : p?.ink ?? []);
+const withInk = (p, ink) => (isLead(p) ? { lead: { ...p.lead, ink } } : { ink });
 
 export function ScratchpadProvider({ userId, children }) {
   const [open, setOpenState] = useState(false);
@@ -80,6 +109,8 @@ function useNotebook(userId) {
   const pagesRef = useRef(null);
   pagesRef.current = pages;
   const localOnly = useRef(false);
+  // The account takes the lead template too (migration 20270616100000); until then a template page stays on this computer.
+  const templates = useRef(true);
   const ids = useRef(new Map()); // page key → its row, as soon as it is made (before the next render)
   const timers = useRef(new Map());
   const inflight = useRef(new Map());
@@ -97,10 +128,15 @@ function useNotebook(userId) {
     const id = p.id ?? ids.current.get(key) ?? null;
     if (!id && isEmpty(p)) return; // a page never written on isn't kept
     setStatus("saving");
-    const fields = { position: list.indexOf(p), body: p.body, ink: p.ink };
-    const res = id
-      ? await supabase.from("scratchpad_pages").update(fields).eq("id", id).select("id").maybeSingle()
-      : await supabase.from("scratchpad_pages").insert(fields).select("id").single();
+    const write = (fields) => (id
+      ? supabase.from("scratchpad_pages").update(fields).eq("id", id).select("id").maybeSingle()
+      : supabase.from("scratchpad_pages").insert(fields).select("id").single());
+    const basic = { position: list.indexOf(p), body: p.body, ink: p.ink };
+    let res = templates.current ? await write({ ...basic, kind: p.kind ?? "lines", lead: p.lead ?? {} }) : null;
+    if (!res || missingColumn(res.error)) {
+      templates.current = false;
+      res = await write(basic);
+    }
     if (res.error || !res.data) {
       console.error("[scratchpad] not saved", res.error?.message);
       return setStatus("error");
@@ -108,7 +144,7 @@ function useNotebook(userId) {
     ids.current.set(key, res.data.id);
     const rev = p.rev;
     setPages((l) => l?.map((x) => (x.key === key ? { ...x, id: res.data.id, dirty: x.rev === rev ? false : x.dirty } : x)));
-    setStatus("saved");
+    setStatus(!templates.current && (isLead(p) || p.lead?.blocks?.length || p.lead?.ink?.length) ? "local" : "saved");
   }, [supabase]);
 
   // One save at a time for a page (a second insert would make it twice); a change meanwhile saves again after.
@@ -152,7 +188,12 @@ function useNotebook(userId) {
       setAt(Math.min(Math.max(0, cached.at ?? 0), cachedPages.length - 1));
     }
     (async () => {
-      const { data, error } = await supabase.from("scratchpad_pages").select("id, body, ink").order("position").order("id");
+      const read = (cols) => supabase.from("scratchpad_pages").select(cols).order("position").order("id");
+      let { data, error } = await read("id, body, ink, kind, lead");
+      if (missingColumn(error)) {
+        templates.current = false;
+        ({ data, error } = await read("id, body, ink"));
+      }
       if (cancelled) return;
       if (error) {
         localOnly.current = true;
@@ -163,13 +204,19 @@ function useNotebook(userId) {
       // The account's pages; this computer's where they changed and weren't saved yet, and any made here meanwhile.
       const changed = new Map(cachedPages.filter((p) => p.id && p.dirty).map((p) => [p.id, p]));
       const keyOf = new Map(cachedPages.filter((p) => p.id).map((p) => [p.id, p.key]));
-      let list = data.map((r) => changed.get(r.id) ?? { key: keyOf.get(r.id) ?? `db-${r.id}`, id: r.id, body: r.body ?? "", ink: Array.isArray(r.ink) ? r.ink : [], rev: 0 });
+      let list = data.map((r) => changed.get(r.id) ?? {
+        key: keyOf.get(r.id) ?? `db-${r.id}`, id: r.id, body: r.body ?? "", ink: Array.isArray(r.ink) ? r.ink : [], rev: 0,
+        // Before the template migration: as this computer last had it.
+        ...(templates.current
+          ? { kind: r.kind === "lead" ? "lead" : "lines", lead: r.lead && typeof r.lead === "object" ? r.lead : {} }
+          : { kind: cachedPages.find((c) => c.id === r.id)?.kind ?? "lines", lead: cachedPages.find((c) => c.id === r.id)?.lead ?? {} }),
+      });
       list = [...list, ...cachedPages.filter((p) => !p.id && !isEmpty(p))];
       if (!list.length) list = [blank()];
       list.forEach((p) => p.id && ids.current.set(p.key, p.id));
       setPages(list);
       setAt((a) => Math.min(a, list.length - 1));
-      setStatus("saved");
+      setStatus(templates.current || !list.some(isLead) ? "saved" : "local");
       list.filter((p) => p.dirty || (!p.id && !isEmpty(p))).forEach((p) => schedule(p.key, 50));
     })();
     return () => { cancelled = true; };
@@ -180,9 +227,9 @@ function useNotebook(userId) {
     schedule(key);
   }, [schedule]);
 
-  const add = useCallback(() => {
+  const add = useCallback((kind = "lines") => {
     const n = pagesRef.current?.length ?? 0;
-    const p = blank();
+    const p = blank(kind);
     setPages((l) => [...(l ?? []), p]);
     setAt(n);
   }, []);
@@ -215,6 +262,7 @@ export function ScratchpadWindow({ userId, onClose }) {
   const [erasing, setErasing] = useState(false);
   const [asking, setAsking] = useState(null); // "page" | "ink": a delete waiting for a yes
   const textRef = useRef(null);
+  const [scrollTo, setScrollTo] = useState(0); // asks the page to show its last block (a lead added)
   useEffect(() => setAsking(null), [book.at]);
 
   // Where it is and how big: remembered; a sheet at the bottom on a phone.
@@ -299,9 +347,10 @@ export function ScratchpadWindow({ userId, onClose }) {
       t.setSelectionRange(before.length + text.length, before.length + text.length);
     });
   };
+  const copyText = isLead(page) ? leadText(page.lead) : page?.body ?? "";
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(page?.body ?? "");
+      await navigator.clipboard.writeText(copyText);
       toast.success("Copied the page's text");
     } catch {
       toast.error("The text couldn't be copied.");
@@ -348,8 +397,8 @@ export function ScratchpadWindow({ userId, onClose }) {
           </span>
           <button type="button" className={cn(tool, "text-current")} onClick={() => book.setAt((a) => Math.min(count - 1, a + 1))} disabled={book.at >= count - 1}
             aria-label="Next page" title="Next page" data-scratchpad-next><ChevronRight className="size-4" /></button>
-          <button type="button" className={cn(tool, "text-current")} onClick={book.add} disabled={!book.pages}
-            aria-label="New page" title="New page" data-scratchpad-new><Plus className="size-4" /></button>
+          <button type="button" className={cn(tool, "text-current")} onClick={() => book.add(page?.kind)} disabled={!book.pages}
+            aria-label="New page" title={isLead(page) ? "New page (a lead template)" : "New page"} data-scratchpad-new><Plus className="size-4" /></button>
           <button type="button" className={cn(tool, "text-current")} onClick={onClose} aria-label="Close the scratchpad" title="Close (your pages are kept)" data-scratchpad-close>
             <X className="size-4" />
           </button>
@@ -364,7 +413,7 @@ export function ScratchpadWindow({ userId, onClose }) {
             <button type="button" className="ml-auto rounded-md bg-rose-600 px-2 py-1 font-semibold text-white hover:bg-rose-700" data-scratchpad-confirm-yes
               onClick={() => {
                 if (asking === "page") book.remove(page.key);
-                else book.update(page.key, { ink: [] });
+                else book.update(page.key, withInk(page, []));
                 setAsking(null);
               }}>
               {asking === "page" ? "Delete" : "Clear"}
@@ -394,18 +443,20 @@ export function ScratchpadWindow({ userId, onClose }) {
                 ))}
                 <button type="button" className={cn(tool, "ml-1", erasing && "bg-muted text-foreground")} aria-pressed={erasing} onClick={() => setErasing((v) => !v)}
                   aria-label="Eraser" title="Eraser: rub out what you drew" data-scratchpad-eraser><Eraser className="size-4" /></button>
-                <button type="button" className={tool} disabled={!page?.ink?.length} onClick={() => book.update(page.key, { ink: page.ink.slice(0, -1) })}
+                <button type="button" className={tool} disabled={!inkOf(page).length} onClick={() => book.update(page.key, withInk(page, inkOf(page).slice(0, -1)))}
                   aria-label="Undo the last line drawn" title="Undo the last line drawn" data-scratchpad-undo><Undo2 className="size-4" /></button>
-                <button type="button" className={cn(tool, "w-auto px-1.5 text-xs font-medium")} disabled={!page?.ink?.length} onClick={() => setAsking("ink")}
+                <button type="button" className={cn(tool, "w-auto px-1.5 text-xs font-medium")} disabled={!inkOf(page).length} onClick={() => setAsking("ink")}
                   data-scratchpad-clear-ink>Clear</button>
               </>
             ) : (
               <>
-                <button type="button" className={cn(tool, "w-auto gap-1 px-1.5 text-xs font-medium")} onClick={stamp} disabled={!page}
-                  title={phone?.onCall?.co ? `Today's date and time, and ${phone.onCall.co}` : "Today's date and time"} data-scratchpad-stamp>
-                  <Clock className="size-3.5" aria-hidden />Time stamp
-                </button>
-                <button type="button" className={tool} onClick={copy} disabled={!page?.body} aria-label="Copy the page's text" title="Copy the page's text" data-scratchpad-copy>
+                {!isLead(page) ? (
+                  <button type="button" className={cn(tool, "w-auto gap-1 px-1.5 text-xs font-medium")} onClick={stamp} disabled={!page}
+                    title={phone?.onCall?.co ? `Today's date and time, and ${phone.onCall.co}` : "Today's date and time"} data-scratchpad-stamp>
+                    <Clock className="size-3.5" aria-hidden />Time stamp
+                  </button>
+                ) : null}
+                <button type="button" className={tool} onClick={copy} disabled={!copyText} aria-label="Copy the page's text" title="Copy the page's text" data-scratchpad-copy>
                   <Copy className="size-4" />
                 </button>
               </>
@@ -417,11 +468,36 @@ export function ScratchpadWindow({ userId, onClose }) {
       </div>
 
       {page ? (
-        <Paper key={page.key} page={page} mode={mode} pen={pen} erasing={erasing} textRef={textRef}
-          onText={(body) => book.update(page.key, { body })} onInk={(ink) => book.update(page.key, { ink })} />
+        <Paper key={`${page.key}:${page.kind ?? "lines"}`} page={page} mode={mode} pen={pen} erasing={erasing} textRef={textRef} scrollTo={scrollTo}
+          onText={(body) => book.update(page.key, { body })} onInk={(ink) => book.update(page.key, withInk(page, ink))}
+          onLead={(lead) => book.update(page.key, { lead })} />
       ) : (
         <div className="scratch-paper flex-1" aria-busy="true" />
       )}
+
+      {/* The page's kind (Sean, Dec 2026): lined, or the lead template, "then they can revert back to the normal one with
+          lines whenever they want". */}
+      <footer className="flex items-center gap-2 border-t border-[var(--panel-border)] px-2 py-1">
+        <div role="radiogroup" aria-label="Page" className="flex rounded-md border border-[var(--panel-border)] p-0.5">
+          {[["lines", "Lined", AlignJustify], ["lead", "Lead template", ClipboardList]].map(([k, label, Icon]) => (
+            <button key={k} type="button" role="radio" aria-checked={(page?.kind ?? "lines") === k} data-scratchpad-kind={k} disabled={!page}
+              onClick={() => page && page.kind !== k && book.update(page.key, { kind: k })}
+              className={cn("flex items-center gap-1 rounded px-2 py-0.5 text-xs font-semibold transition-colors",
+                (page?.kind ?? "lines") === k ? "bg-amber-300 text-amber-950 dark:bg-amber-500/40 dark:text-amber-50" : "text-muted-foreground hover:text-foreground")}>
+              <Icon className="size-3.5" aria-hidden />{label}
+            </button>
+          ))}
+        </div>
+        {isLead(page) ? (
+          <button type="button" className="ml-auto flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"
+            data-scratchpad-add-lead onClick={() => {
+              book.update(page.key, { lead: { ...page.lead, n: blocksShown(page.lead) + 1 } });
+              setScrollTo((n) => n + 1);
+            }}>
+            <Plus className="size-3.5" aria-hidden />Add another lead
+          </button>
+        ) : null}
+      </footer>
     </section>
   );
 }
@@ -430,11 +506,13 @@ export function ScratchpadWindow({ userId, onClose }) {
 const inkBottom = (ink) => ink.reduce((m, s) => s.p.reduce((n, [, y]) => Math.max(n, y), m), 0);
 
 /**
- * A page: ruled paper, what was typed on it, and what was drawn over it (a canvas the size of the page, so the two
- * scroll together). Drawing takes the pen, the mouse or a finger; once a pen has been used here, a finger scrolls
- * instead (a palm on a tablet doesn't draw).
+ * A page: ruled paper (or the lead template), what was typed on it, and what was drawn over it (a canvas the size of
+ * the page, so the two scroll together). Drawing takes the pen, the mouse or a finger; once a pen has been used here,
+ * a finger scrolls instead (a palm on a tablet doesn't draw).
  */
-function Paper({ page, mode, pen, erasing, textRef, onText, onInk }) {
+function Paper({ page, mode, pen, erasing, textRef, scrollTo, onText, onInk, onLead }) {
+  const template = isLead(page);
+  const ink = inkOf(page);
   const scrollRef = useRef(null);
   const canvasRef = useRef(null);
   const paperRef = useRef(null);
@@ -445,7 +523,16 @@ function Paper({ page, mode, pen, erasing, textRef, onText, onInk }) {
   const stroke = useRef(null); // the line being drawn
   const rubbed = useRef(null); // while erasing: the lines rubbed out so far
 
-  const H = Math.max(view.h, textH + LINE, inkBottom(page.ink) + (mode === "draw" ? LINE * 6 : LINE));
+  const shown = template ? blocksShown(page.lead) : 0;
+  const content = template ? TOP + shown * BLOCK + LINE : textH + LINE;
+  const H = Math.max(view.h, content, inkBottom(ink) + (mode === "draw" ? LINE * 6 : LINE));
+  // A lead added: the new block brought into view.
+  const firstScroll = useRef(scrollTo);
+  useEffect(() => {
+    if (scrollTo === firstScroll.current || !template) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: TOP + (shown - 1) * BLOCK - 8, behavior: "smooth" });
+  }, [scrollTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -457,11 +544,11 @@ function Paper({ page, mode, pen, erasing, textRef, onText, onInk }) {
   // How tall the text is, so the paper is at least that.
   useLayoutEffect(() => {
     const ta = textRef.current;
-    if (!ta) return;
+    if (!ta || template) return;
     ta.style.height = "0px";
     setTextH(ta.scrollHeight);
     ta.style.height = "";
-  }, [page.body, view.w, textRef]);
+  }, [page.body, view.w, textRef, template]);
   // Drawn again when the theme changes (black ink turns light on the dark paper).
   useEffect(() => {
     const mo = new MutationObserver(() => setTheme((n) => n + 1));
@@ -503,9 +590,9 @@ function Paper({ page, mode, pen, erasing, textRef, onText, onInk }) {
     ctx.clearRect(0, 0, view.w, H);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    page.ink.forEach((s, i) => { if (!rubbed.current?.has(i)) line(ctx, s); });
+    ink.forEach((s, i) => { if (!rubbed.current?.has(i)) line(ctx, s); });
     if (stroke.current) line(ctx, stroke.current);
-  }, [page.ink, view.w, H, line]);
+  }, [ink, view.w, H, line]);
   useEffect(() => { redraw(); }, [redraw, theme]);
 
   const point = (e) => {
@@ -514,7 +601,7 @@ function Paper({ page, mode, pen, erasing, textRef, onText, onInk }) {
   };
   const rub = (e) => {
     const [x, y] = point(e);
-    page.ink.forEach((s, i) => {
+    ink.forEach((s, i) => {
       if (!rubbed.current.has(i) && s.p.some(([px, py]) => (px - x) ** 2 + (py - y) ** 2 < 144)) rubbed.current.add(i);
     });
     redraw();
@@ -550,28 +637,73 @@ function Paper({ page, mode, pen, erasing, textRef, onText, onInk }) {
     if (rubbed.current) {
       const gone = rubbed.current;
       rubbed.current = null;
-      if (gone.size) onInk(page.ink.filter((_, i) => !gone.has(i)));
+      if (gone.size) onInk(ink.filter((_, i) => !gone.has(i)));
       return;
     }
     const s = stroke.current;
     stroke.current = null;
-    if (s) onInk([...page.ink, s]);
+    if (s) onInk([...ink, s]);
   };
 
   return (
-    <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain" data-scratchpad-paper>
-      <div ref={paperRef} className="scratch-paper relative" style={{ height: H, backgroundPosition: `0 0, 0 ${TOP}px` }}>
-        <textarea ref={textRef} value={page.body} onChange={(e) => onText(e.target.value)} spellCheck
-          aria-label="Your notes" data-scratchpad-text readOnly={mode === "draw"}
-          placeholder={mode === "type" ? "Type your notes…" : undefined}
-          className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent pl-[3.4rem] pr-4 text-[15px] text-[var(--scratch-text)] outline-none placeholder:text-[var(--scratch-text)]/35"
-          style={{ lineHeight: `${LINE}px`, paddingTop: TOP }} />
+    <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain" data-scratchpad-paper>
+      <div ref={paperRef} className={cn("scratch-paper relative", template && "scratch-plain")}
+        style={{ height: H, ...(template ? {} : { backgroundPosition: `0 0, 0 ${TOP}px` }) }}>
+        {template ? (
+          <LeadTemplate lead={page.lead} shown={shown} readOnly={mode === "draw"} onChange={onLead} />
+        ) : (
+          <textarea ref={textRef} value={page.body} onChange={(e) => onText(e.target.value)} spellCheck
+            aria-label="Your notes" data-scratchpad-text readOnly={mode === "draw"}
+            placeholder={mode === "type" ? "Type your notes…" : undefined}
+            className="absolute inset-0 h-full w-full resize-none overflow-hidden bg-transparent pl-[3.4rem] pr-4 text-[15px] text-[var(--scratch-text)] outline-none placeholder:text-[var(--scratch-text)]/35"
+            style={{ lineHeight: `${LINE}px`, paddingTop: TOP }} />
+        )}
         <canvas ref={canvasRef} aria-label={mode === "draw" ? "Drawing area: write or draw with a pen, a finger or the mouse" : undefined}
-          data-scratchpad-canvas data-strokes={page.ink.length}
+          data-scratchpad-canvas data-strokes={ink.length}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
           className={cn("absolute left-0 top-0", mode === "draw" ? (erasing ? "cursor-cell" : "cursor-crosshair") : "pointer-events-none")}
           style={{ width: view.w || "100%", height: H, touchAction: mode === "draw" && !sawPen ? "none" : "pan-y" }} />
       </div>
+    </div>
+  );
+}
+
+/**
+ * The lead template (Sean, Dec 2026, from the managers' training sheet): a block for each call, each line labelled as
+ * on the sheet, typed on or written on (the drawing lies over it). On a fixed grid (ROW, BLOCK), so what is written
+ * stays on its line. Enter moves to the next line.
+ */
+function LeadTemplate({ lead, shown, readOnly, onChange }) {
+  const blocks = lead?.blocks ?? [];
+  const set = (i, k, v) => {
+    const next = Array.from({ length: Math.max(blocks.length, i + 1) }, (_, j) => ({ ...(blocks[j] ?? {}) }));
+    next[i][k] = v;
+    onChange({ ...lead, blocks: next });
+  };
+  const onKey = (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const all = [...e.currentTarget.closest("[data-scratchpad-template]").querySelectorAll("input")];
+    all[all.indexOf(e.currentTarget) + 1]?.focus();
+  };
+  return (
+    <div className="absolute inset-x-0 top-0 px-3" style={{ paddingTop: TOP }} data-scratchpad-template>
+      {Array.from({ length: shown }, (_, i) => (
+        <fieldset key={i} className="m-0 min-w-0 border-0 p-0" style={{ height: BLOCK }} data-scratchpad-lead={i + 1}>
+          <legend className="sr-only">Lead {i + 1}</legend>
+          <div aria-hidden className="flex items-end text-[0.62rem] font-bold uppercase tracking-[0.16em] text-[var(--scratch-text)]/45" style={{ height: BLOCK_HEAD }}>
+            Lead {i + 1}
+          </div>
+          {LEAD_FIELDS.map(([k, label]) => (
+            <label key={k} className="flex min-w-0 items-end gap-2" style={{ height: ROW }}>
+              <span className="w-[9.4rem] shrink-0 pb-1 text-[13px] font-bold text-[var(--scratch-text)]">{label}:</span>
+              <input value={blocks[i]?.[k] ?? ""} onChange={(e) => set(i, k, e.target.value)} onKeyDown={onKey} readOnly={readOnly} maxLength={200}
+                data-scratchpad-field={k} autoComplete="off" spellCheck={false}
+                className="h-full min-w-0 flex-1 border-0 border-b-[1.5px] border-[var(--scratch-line)] bg-transparent px-1 pb-0.5 pt-2 text-[14px] text-[var(--scratch-text)] outline-none focus:border-primary" />
+            </label>
+          ))}
+        </fieldset>
+      ))}
     </div>
   );
 }
