@@ -24,7 +24,7 @@ const CLIENT = Number(sql("select id from public.users where email='client@beaco
 const clientCompany = sql(`select coalesce(company_id::text, 'null') from public.users where id=${CLIENT}`);
 const typeId = (c) => sql(`select id from public.project_types where code=${lit(c)}`);
 const company = Number(sql(`insert into public.companies (name, subscription_start) values (${lit(`${TAG} Insurance`)}, current_date - 90) returning id`));
-const P = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Churches`)}, ${company}, ${typeId("APPT")}, 1) returning id`));
+const P = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id, start_date, end_date) values (${lit(`${TAG} Churches`)}, ${company}, ${typeId("APPT")}, 1, '2017-07-01', '2025-12-01') returning id`));
 const lead = (name) => Number(sql(`insert into public.leads (company_name, project_id, stage) values (${lit(`${TAG} ${name}`)}, ${P}, 'appt') returning id`));
 const book = (l) => sql(`insert into public.appointments (lead_id, project_id, set_project_id, appt_date, appt_time, qa_status) values (${l}, ${P}, ${P}, current_date + 3, '10:00 AM', 'passed')`);
 const toldAbout = (user, name) => Number(sql(`select count(*) from public.notifications where user_id = ${user} and title like ${lit(`%${TAG} ${name}%`)}`));
@@ -61,6 +61,9 @@ try {
   check("…and a Sales Rep filter after Account manager", await admin.ev(`(() => { const t = document.body.innerText; const a = t.indexOf('Account manager'), b = t.indexOf('Sales Rep'); return a >= 0 && b > a; })()`));
   await admin.go(`/projects/${P}`, 5000);
   check("every project of the client shows it", /Sales Rep Mike/.test((await when(admin, "document.querySelector('[data-project-sales-rep]')?.textContent")) ?? ""));
+  // Its dates with the year (Sean, Dec 2026: a project can run for years).
+  check("the project's dates, with the year", (await admin.ev("document.querySelector('[data-project-dates]')?.textContent")) === "Jul 1, 2017 — Dec 1, 2025",
+    await admin.ev("document.querySelector('[data-project-dates]')?.textContent"));
 
   const projectNames = () => admin.ev("[...document.querySelectorAll('[data-project-link]')].map((a) => a.textContent)");
   await admin.go(`/projects?rep=${MIKE}&q=${encodeURIComponent(TAG)}`, 5000);

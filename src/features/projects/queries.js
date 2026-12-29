@@ -1,7 +1,7 @@
 /** Projects: each client's campaigns. */
 
 import "server-only";
-import { colorFor, fullName, shortDate, shortName, timeAgo } from "@/lib/format";
+import { colorFor, fullName, mediumDate, shortName, timeAgo } from "@/lib/format";
 import { inner, one, paged, readAll, runPaged, searchWords } from "@/lib/server/query-helpers";
 import { createClient } from "@/lib/supabase/server";
 import { fundingSchedule, readFunding } from "@/lib/funding";
@@ -44,8 +44,9 @@ function toProjectView(p) {
     managers: managers.map((u) => ({ id: u.id, name: shortName(u) })),
     color: colorFor(p.name),
     description: p.description,
-    startDate: shortDate(p.start_date),
-    endDate: shortDate(p.end_date),
+    // With the year (Sean, Dec 2026: a project can run for years, "Jul 01 — Dec 01" didn't say which).
+    startDate: mediumDate(p.start_date),
+    endDate: mediumDate(p.end_date),
     amount: p.amount_paid,
     raw: p,
   };

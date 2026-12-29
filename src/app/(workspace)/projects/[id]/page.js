@@ -249,7 +249,7 @@ export default async function ProjectDetail({ params, searchParams }) {
               </p>
             ) : null}
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[0.66rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-              {p.startDate !== "—" || p.endDate !== "—" ? <span>{p.startDate} — {p.endDate}</span> : null}
+              {p.startDate !== "—" || p.endDate !== "—" ? <span data-project-dates>{p.startDate} — {p.endDate}</span> : null}
               {raw.contact_name || raw.city || raw.phone ? (
                 // This project's office: its agent, where it is and its time zone (the client's, or its own).
                 <span data-project-office>
