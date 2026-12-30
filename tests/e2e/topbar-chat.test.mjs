@@ -148,20 +148,19 @@ try {
   const { error: badErr } = await mikeApi.sb.rpc("chat_group_send", { p_group: Number(GROUP), p_body: "", p_attachment: { kind: "gif", url: "https://example.com/x.gif" } });
   check("…but only from GIPHY", /can't be sent/i.test(badErr?.message ?? ""), badErr?.message);
 
-  section("The window grows with the conversation, up to a point");
+  // Always its full size (Dec 2026: "Sometimes the chat window appears larger, and at other times it appears smaller…
+  // keep it fixed at the large size"): min(88% of the screen, 52rem), however long the conversation.
+  section("The window stays its full size, the messages scrolling");
   const tall = () => sean.ev(`Math.round(document.querySelector('[data-chat-window]').getBoundingClientRect().height)`);
+  const full = Math.round(Math.min(900 * 0.88, 52 * 16));
   const before = await tall();
-  sql(`insert into public.chat_group_messages (group_id, sender_id, body) select ${GROUP}, ${MIKE}, 'dock-test line ' || g from generate_series(1, 6) g`);
-  await until(() => sean.ev(`(document.querySelector('[data-group-thread] [role=log]')?.innerText ?? '').includes('dock-test line 6')`), { timeout: 12000 });
-  await sleep(300);
-  const more = await tall();
-  check("taller with more messages", more > before + 40, `${before}px → ${more}px`);
-  sql(`insert into public.chat_group_messages (group_id, sender_id, body) select ${GROUP}, ${MIKE}, 'dock-test line ' || g from generate_series(7, 60) g`);
+  check("full size with a few messages", Math.abs(before - full) <= 2, `${before}px, want ${full}px`);
+  sql(`insert into public.chat_group_messages (group_id, sender_id, body) select ${GROUP}, ${MIKE}, 'dock-test line ' || g from generate_series(1, 60) g`);
   await until(() => sean.ev(`(document.querySelector('[data-group-thread] [role=log]')?.innerText ?? '').includes('dock-test line 60')`), { timeout: 12000 });
   await sleep(300);
   const most = await tall();
-  check("…up to its limit, then the messages scroll", most <= Math.min(900 * 0.88, 52 * 16) + 1 && most >= more
-    && (await sean.ev(`(() => { const l = document.querySelector('[data-group-thread] [role=log]'); return l.scrollHeight > l.clientHeight + 50; })()`)), `${most}px`);
+  check("…the same with many, the messages scrolling", most === before
+    && (await sean.ev(`(() => { const l = document.querySelector('[data-group-thread] [role=log]'); return l.scrollHeight > l.clientHeight + 50; })()`)), `${before}px → ${most}px`);
 
   section("No phone for a client");
   const client = await (await browser.newContext({ as: "client@beacon.test" })).newPage({ width: 1440, height: 900 });

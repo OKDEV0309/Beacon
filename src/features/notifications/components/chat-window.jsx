@@ -39,10 +39,10 @@ function Avatar({ name, group = false, online = false, className }) {
   );
 }
 
-// The window grows with the conversation, up to min(88svh, 52rem), then the messages scroll (Dec 2026). Written out
-// whole, for Tailwind to find.
-const THREAD_HEIGHT = "min-h-48 max-h-[calc(min(88svh,52rem)-12rem)] overflow-y-auto px-1 py-4 sm:px-3";
-const GROUP_HEIGHT = "min-h-48 max-h-[calc(min(88svh,52rem)-10rem)]";
+// The window is always its full size, min(88svh, 52rem) (Dec 2026: "Sometimes the chat window appears larger, and at
+// other times it appears smaller… keep it fixed at the large size"), the messages filling it and scrolling.
+const THREAD_HEIGHT = "min-h-0 flex-1 overflow-y-auto px-1 py-4 sm:px-3";
+const GROUP_HEIGHT = "min-h-0 flex-1";
 
 /**
  * The chat window (Dec 2026): every conversation, from any page, in one large window opened from the button at the
@@ -183,12 +183,11 @@ export default function ChatWindow({ open, onOpenChange }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* The × a header button among the others: as big, and on their line (Sean, Dec 2026: "X is not in line"). */}
-      <DialogContent data-chat-window closeClassName="right-3 top-4 flex size-9 sm:top-3 items-center justify-center p-0" className="max-h-[min(88svh,52rem)] gap-0 overflow-hidden px-0 pt-0 sm:max-h-[min(88svh,52rem)] sm:max-w-5xl">
+      <DialogContent data-chat-window closeClassName="right-3 top-4 flex size-9 sm:top-3 items-center justify-center p-0" className="h-[min(88svh,52rem)] max-h-[min(88svh,52rem)] gap-0 overflow-hidden px-0 pt-0 sm:max-h-[min(88svh,52rem)] sm:max-w-5xl">
         <DialogTitle className="sr-only">Chat</DialogTitle>
         <DialogDescription className="sr-only">Your conversations and group chats</DialogDescription>
-        {/* As tall as the conversation needs (the list beside it doesn't make it taller: it scrolls), from a start. */}
-        {/* Taller while a group is made, so the people to pick from aren't squeezed by the ones picked. */}
-        <div className={cn("flex min-h-[min(26rem,80svh)] flex-1", mode === "group" && "min-h-[min(44rem,84svh)]")}>
+        {/* The window's whole height, whatever the conversation: the list and the messages scroll inside it. */}
+        <div className="flex min-h-0 flex-1">
           {/* The conversations (on a phone: until one is picked). */}
           <aside className={cn("flex min-h-0 w-full flex-col border-r border-[var(--panel-border)] sm:w-80 sm:shrink-0 sm:[contain:size]", picked && "hidden sm:flex")}>
             <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4 pr-15 sm:pr-4">
@@ -363,7 +362,7 @@ export default function ChatWindow({ open, onOpenChange }) {
                   ) : null}
                 </header>
                 {/* The thread fills what's there, its messages taking the room. */}
-                <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-2 [&>div]:flex-1 [&_[role=log]]:flex-1">
+                <div className="flex min-h-0 flex-1 flex-col px-4 pb-4 pt-2 [&>div]:min-h-0 [&>div]:flex-1 [&_[role=log]]:flex-1">
                   <NotificationThread key={chat.person.id}
                     anchorId={chat.anchor}
                     anchorUnread={chat.anchorUnread}
