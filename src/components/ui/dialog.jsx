@@ -155,7 +155,31 @@ function DialogContent({ className, closeClassName, children, veil = 1, veilBlur
     return passWheelToLists(node);
   }, []);
   const holding = () => typed.current || Boolean(box.current?.querySelector('form:not([method="get" i])'));
-  const outside = (e, own) => (onPhone(e) || holding() ? e.preventDefault() : own?.(e));
+  // A click outside one that stays open says so (Dec 2026: "When i click outside of window, there is no response… add
+  // an effect such as a vibration"): a short shake (with reduced motion, a ring that flashes), and a buzz on a phone
+  // that can. `translate`, not `transform`, so it doesn't fight the opening animation's.
+  const nudge = () => {
+    const el = box.current;
+    if (!el?.animate) return;
+    if (reduced) {
+      el.animate([{ outline: "0 solid var(--primary)" }, { outline: "3px solid var(--primary)" }, { outline: "0 solid var(--primary)" }], { duration: 500, easing: "ease-out" });
+    } else {
+      el.animate(
+        [{ translate: "0 0" }, { translate: "-10px 0" }, { translate: "9px 0" }, { translate: "-7px 0" }, { translate: "5px 0" }, { translate: "-2px 0" }, { translate: "0 0" }],
+        { duration: 420, easing: "ease-in-out" },
+      );
+    }
+    if (phone) navigator.vibrate?.(60);
+  };
+  const outside = (e, own, pointer = false) => {
+    if (onPhone(e)) return e.preventDefault();
+    if (holding()) {
+      e.preventDefault();
+      if (pointer) nudge();
+      return undefined;
+    }
+    return own?.(e);
+  };
 
   return (
     <AnimatePresence>
@@ -176,7 +200,7 @@ function DialogContent({ className, closeClassName, children, veil = 1, veilBlur
           <div className={cn("pointer-events-none fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4", side && "sm:justify-end sm:pr-6")}>
             <DialogPrimitive.Content forceMount asChild {...props}
               // The phone floats over a dialog (a call from an appointment's window): pressing it leaves the dialog open.
-              onPointerDownOutside={(e) => outside(e, props.onPointerDownOutside)}
+              onPointerDownOutside={(e) => outside(e, props.onPointerDownOutside, true)}
               onInteractOutside={(e) => outside(e, props.onInteractOutside)}
               onFocusOutside={(e) => (onPhone(e) ? e.preventDefault() : props.onFocusOutside?.(e))}>
               <motion.div

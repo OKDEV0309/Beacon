@@ -60,6 +60,15 @@ try {
   check("New chat finds someone to write to", Boolean(await until(() => sean.ev(`!!document.querySelector('[data-chat-person="${AGENT}"]')`))));
   await sean.click(`[data-chat-person="${AGENT}"]`);
   check("…and opens a conversation with them", Boolean(await until(() => sean.ev(`document.querySelector('[data-chat-with]')?.textContent === ${JSON.stringify(AGENT_NAME)} && !!document.querySelector('[data-chat-window] textarea[name="body"]')`))));
+  // A click outside it, a conversation open (Dec 2026: "there is no response… add an effect such as a vibration"): it stays, and shakes.
+  await sean.ev(`void (window.__shakes = 0, (() => {
+    const el = document.querySelector('[data-chat-window]'); const animate = el.animate.bind(el);
+    el.animate = (frames, opts) => { if (frames.some((f) => f.translate && f.translate !== '0 0')) window.__shakes += 1; return animate(frames, opts); };
+  })())`);
+  for (const type of ["mousePressed", "mouseReleased"]) await sean.send("Input.dispatchMouseEvent", { type, x: 20, y: 450, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
+  await sleep(200);
+  check("a click outside: the window stays open, and shakes", (await sean.ev(`!!document.querySelector('[data-chat-window]')`)) && (await sean.ev("window.__shakes")) === 1,
+    String(await sean.ev("window.__shakes")));
   const box = () => sean.ev(`(() => { const t = document.querySelector('[data-chat-window] textarea[name="body"]'); return { h: Math.round(t.getBoundingClientRect().height), scrolls: t.scrollHeight > t.clientHeight + 2 }; })()`);
   const empty = await box();
   await sean.fill('[data-chat-window] textarea[name="body"]', "dock-test a long one\n" + "more words on another line\n".repeat(4));
