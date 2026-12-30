@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, Clock, LayoutDashboard, MoreHorizontal, PhoneForwarded, Search, Users, UserRound } from "lucide-react";
 import Link from "@/components/shared/intent-link";
 import ReportChart from "@/components/shared/report-chart";
@@ -60,9 +61,27 @@ function keepOpen(id) {
 export default function ManagerBoard({ metrics, rows, periodLabel, days, params, view, today, openId }) {
   const [region, setRegion] = useState("");
   const [q, setQ] = useState("");
+  const reduced = useReducedMotion();
+  const pill = useId();
+  // Changing region (Dec 2026: "Add an effect where the water slides off to the side"): the highlight flows to the
+  // region picked, and the rows come in from that side.
+  const [dir, setDir] = useState(0);
+  const pickRegion = (next) => {
+    const order = ["", ...regions];
+    setDir(Math.sign(order.indexOf(next) - order.indexOf(region)));
+    setRegion(next);
+  };
+  // As tall as with everyone in it, whatever is picked (Dec 2026: "when [there] is only one, the table [gets] small").
+  const scroller = useRef(null);
+  const [fullHeight, setFullHeight] = useState(0);
   const [open, setOpen] = useState(() => (rows.some((r) => r.id === openId) ? { id: openId, view: "card" } : null));
   const regions = useMemo(() => [...new Set(rows.map((r) => r.region).filter((r) => r && r !== "—"))].sort(), [rows]);
   const shown = rows.filter((r) => (!region || r.region === region) && (!q.trim() || r.name.toLowerCase().includes(q.trim().toLowerCase())));
+  useLayoutEffect(() => {
+    if (region || q.trim() || !scroller.current) return;
+    const h = scroller.current.offsetHeight;
+    if (h && h !== fullHeight) setFullHeight(h);
+  }, [region, q, rows.length, fullHeight]);
   const byKey = Object.fromEntries(metrics.map((m) => [m.key, m]));
   const person = open ? rows.find((r) => r.id === open.id) : null;
   const openCard = (id, v = "card") => {
@@ -73,23 +92,33 @@ export default function ManagerBoard({ metrics, rows, periodLabel, days, params,
     setOpen(null);
     keepOpen(null);
   };
-  const chip = (on) => cn("rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-    on ? "border-primary bg-primary text-primary-foreground" : "border-[var(--panel-border)] text-muted-foreground hover:border-primary/40 hover:text-primary");
+  const chip = (on) => cn("relative isolate rounded-full border px-3 py-1 text-xs font-semibold transition-colors duration-300",
+    on ? "border-primary text-primary-foreground" : "border-[var(--panel-border)] text-muted-foreground hover:border-primary/40 hover:text-primary");
+  // The highlight, one shape that flows from chip to chip, stretching on the way like water.
+  const highlight = (on) => (on ? (
+    <motion.span layoutId={`${pill}-region`} aria-hidden className="absolute inset-0 -z-10 rounded-full bg-primary shadow-[0_0_14px_-2px_var(--primary)]"
+      style={{ borderRadius: 999 }}
+      transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 260, damping: 24, mass: 0.9 }} />
+  ) : null);
 
   return (
     <Card id="employee-performance" className="scroll-mt-4" data-manager-board>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <h2 className="flex items-center gap-2 text-base font-semibold"><Users className="size-4 text-primary" /> Employee Performance</h2>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={chip(!region)} onClick={() => setRegion("")} data-region-chip="">All Regions</button>
-          {regions.map((r) => <button key={r} type="button" className={chip(region === r)} onClick={() => setRegion(r)} data-region-chip={r}>{r}</button>)}
+          <button type="button" className={chip(!region)} onClick={() => pickRegion("")} aria-pressed={!region} data-region-chip="">{highlight(!region)}All Regions</button>
+          {regions.map((r) => (
+            <button key={r} type="button" className={chip(region === r)} onClick={() => pickRegion(r)} aria-pressed={region === r} data-region-chip={r}>
+              {highlight(region === r)}{r}
+            </button>
+          ))}
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search account managers" className="h-8 w-44 pl-8" data-manager-search />
           </div>
         </div>
       </div>
-      <div className={TABLE_SCROLL} data-table-scroll>
+      <div ref={scroller} className={TABLE_SCROLL} style={fullHeight ? { minHeight: fullHeight } : undefined} data-table-scroll>
         <table className="w-full min-w-[58rem] text-sm">
           <thead className={TABLE_HEAD}>
             <tr className="bg-muted/40 text-left text-xs font-semibold text-muted-foreground">
@@ -101,10 +130,13 @@ export default function ManagerBoard({ metrics, rows, periodLabel, days, params,
             </tr>
           </thead>
           <tbody>
-            {shown.map((r) => {
+            {shown.map((r, i) => {
               const accent = ACCENTS[rows.indexOf(r) % ACCENTS.length];
               return (
-                <tr key={r.id} className="border-t border-[var(--panel-border)] transition-colors hover:bg-muted/30" data-manager-row={r.id}
+                <motion.tr key={`${region}:${r.id}`} className="border-t border-[var(--panel-border)] transition-colors hover:bg-muted/30" data-manager-row={r.id}
+                  initial={reduced || !dir ? false : { opacity: 0, x: dir * 36 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ type: "spring", stiffness: 300, damping: 30, delay: Math.min(i, 8) * 0.025 }}
                   data-held={r.held} data-developed={r.developed} data-called={r.called} data-appts={r.appts} data-invalid-leads={r.invalidLeads}
                   data-invalid-appts={r.invalidAppts} data-hours={r.hours} data-stale={r.stale} data-active={r.active || undefined}>
                   <td className="px-5 py-2">
@@ -153,7 +185,7 @@ export default function ManagerBoard({ metrics, rows, periodLabel, days, params,
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </td>
-                </tr>
+                </motion.tr>
               );
             })}
           </tbody>

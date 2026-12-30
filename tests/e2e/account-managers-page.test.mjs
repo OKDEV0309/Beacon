@@ -14,7 +14,7 @@
  *
  *   node tests/run.mjs tests/e2e/account-managers-page.test.mjs
  */
-import { check, finish, section, until } from "../support/assert.mjs";
+import { check, finish, section, sleep, until } from "../support/assert.mjs";
 import { sql, lit } from "../support/db.mjs";
 import { launchBrowser } from "../support/browser.mjs";
 
@@ -88,10 +88,18 @@ try {
   const rowsShown = () => admin.ev(`document.querySelectorAll('[data-manager-row]').length`);
   const all = await rowsShown();
   const region = await admin.ev(`document.querySelector('[data-region-chip]:not([data-region-chip=""])')?.dataset.regionChip ?? null`);
+  const tableHeight = () => admin.ev(`Math.round(document.querySelector('[data-manager-board] [data-table-scroll]').getBoundingClientRect().height)`);
+  const pillIn = () => admin.ev(`[...document.querySelectorAll('[data-region-chip]')].filter((c) => c.querySelector(':scope > span[aria-hidden]')).map((c) => c.dataset.regionChip).join(',')`);
   if (region) {
+    const fullHeight = await tableHeight();
+    check("the highlight on All Regions to begin with", (await pillIn()) === "");
     await admin.click(`[data-region-chip="${region}"]`);
     const only = await until(() => admin.ev(`(() => { const rs = [...document.querySelectorAll('[data-manager-row]')]; return rs.length && rs.every((r) => r.querySelector('[data-cell="region"]').textContent === ${JSON.stringify(region)}) ? rs.length : null; })()`));
     check(`a region chip (${region}) shows its managers alone`, Boolean(only) && only <= all, String(only));
+    // Dec 2026: the table keeps its size with fewer rows, and the highlight goes to the region picked.
+    await sleep(600);
+    check("…the table as tall as with everyone", Math.abs((await tableHeight()) - fullHeight) <= 1, `${fullHeight}px → ${await tableHeight()}px`);
+    check("…the highlight on the region picked", (await pillIn()) === region, await pillIn());
     await admin.click('[data-region-chip=""]');
     check("…All Regions, everyone again", Boolean(await until(async () => (await rowsShown()) === all)));
   }
