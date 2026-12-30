@@ -4,7 +4,9 @@
  * on the reply domain; the reply Resend receives there (its webhook, signed) is read in full, kept on the
  * lead under the email it answers with its own words (the quoted earlier message cut off), and the sender is
  * told in Lighthouse and sent a copy (replying to it goes to the prospect). The same reply twice is kept
- * once; an unsigned one is turned away; the Emails tab shows the reply.
+ * once; an unsigned one is turned away; the Emails tab shows the reply. A reply's files (Sean, Dec 2026: dec sheets
+ * sent back) are kept with the lead's Policy Files and linked under the reply, a signature's small logo left out and
+ * a kind the files don't take (a .zip) named as not kept; the copy carries them, its link Lighthouse's own.
  *
  * Needs the app started with RESEND_API_URL=http://127.0.0.1:4813 (this test's stand-in), any RESEND_API_KEY,
  * INBOUND_REPLY_DOMAIN=reply.lighthouse-replies.net and a made-up RESEND_WEBHOOK_SECRET (whsec_ and base64), all
@@ -44,6 +46,7 @@ sql(`update public.app_settings set value = value || '{"from": "alerts@signature
 // The stand-in: Resend's sending (kept here) and its received emails (served from here).
 const sent = [];
 const received = new Map();
+const receivedFiles = new Map(); // email id → [{ id, filename, content_type, content_disposition, size, bytes }]
 const stand = createServer(async (req, res) => {
   let raw = "";
   for await (const chunk of req) raw += chunk;
@@ -52,6 +55,18 @@ const stand = createServer(async (req, res) => {
     const id = `sent_${sent.length + 1}`;
     sent.push({ id, ...JSON.parse(raw) });
     return json(200, { id });
+  }
+  const listed = /^\/emails\/receiving\/([\w-]+)\/attachments$/.exec(req.url);
+  if (req.method === "GET" && listed) {
+    const files = receivedFiles.get(listed[1]) ?? [];
+    return json(200, { object: "list", has_more: false, data: files.map(({ bytes, ...f }) => ({ ...f, download_url: `http://127.0.0.1:${PORT}/download/${listed[1]}/${f.id}` })) });
+  }
+  const dl = /^\/download\/([\w-]+)\/([\w-]+)$/.exec(req.url);
+  if (req.method === "GET" && dl) {
+    const f = (receivedFiles.get(dl[1]) ?? []).find((x) => x.id === dl[2]);
+    if (!f) return json(404, { message: "not found" });
+    res.writeHead(200, { "content-type": f.content_type });
+    return res.end(f.bytes);
   }
   const m = /^\/emails\/receiving\/([\w-]+)$/.exec(req.url);
   if (req.method === "GET" && m) return received.has(m[1]) ? json(200, received.get(m[1])) : json(404, { message: "not found" });
@@ -123,6 +138,52 @@ try {
   const rowText = () => sean.ev("document.querySelector('[data-email-row=reply]')?.textContent ?? ''");
   const row = await until(async () => { const t = await rowText(); return /Reply/.test(t) && /From John Alpine/.test(t) ? t : null; }, { timeout: 15000 });
   check("the reply, marked so, from John", Boolean(row), row ?? (await rowText()));
+
+  section("A reply with files: kept on the lead");
+  const pdf = Buffer.from("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
+  receivedFiles.set("rcv_3", [
+    { id: "att-pdf", filename: "Dec page 2026.pdf", content_type: "application/pdf", content_disposition: "attachment", size: pdf.length, bytes: pdf },
+    { id: "att-logo", filename: "image001.png", content_type: "image/png", content_disposition: "inline", size: 1200, bytes: Buffer.alloc(1200, 1) },
+    { id: "att-zip", filename: "photos.zip", content_type: "application/zip", content_disposition: "attachment", size: 64, bytes: Buffer.alloc(64, 2) },
+  ]);
+  received.set("rcv_3", {
+    id: "rcv_3", from: JOHN, to: [replyAddr], subject: `Re: ${TAG} Business Insurance Quote`,
+    headers: { from: `John Alpine <${JOHN}>` }, text: "Here's our dec page.\n\nJohn", html: null,
+    attachments: [
+      { id: "att-pdf", filename: "Dec page 2026.pdf", content_type: "application/pdf", content_disposition: "attachment", content_id: null, size: pdf.length },
+      { id: "att-logo", filename: "image001.png", content_type: "image/png", content_disposition: "inline", content_id: "image001.png@01DB", size: 1200 },
+      { id: "att-zip", filename: "photos.zip", content_type: "application/zip", content_disposition: "attachment", content_id: null, size: 64 },
+    ],
+  });
+  const copiesBefore = sent.filter((x) => x.to?.[0] === SEAN_INBOX).length;
+  const r3 = await webhook({ type: "email.received", created_at: new Date().toISOString(), data: { email_id: "rcv_3", from: JOHN, to: [replyAddr], subject: `Re: ${TAG} Business Insurance Quote` } });
+  check("taken", r3.status === 200, String(r3.status));
+  const docs = JSON.parse(sql(`select coalesce(json_agg(json_build_object('id', id, 'name', name, 'path', storage_path, 'size', size_bytes) order by id), '[]')::text
+    from public.documents where lead_id = ${lead} and deleted_at is null`));
+  const reply3 = Number(sql(`select id from public.lead_emails where resend_id = 'rcv_3'`));
+  check("the reply kept", reply3 > 0);
+  check("the PDF kept with the lead's files, in the reply's folder", docs.length === 1 && docs[0].name === "Dec page 2026.pdf" && docs[0].size === pdf.length
+    && docs[0].path.startsWith(`lead/${lead}/email-rcv_3/`), JSON.stringify(docs));
+  check("…its bytes stored", sql(`select count(*) from storage.objects where bucket_id = 'lead-files' and name = ${lit(docs[0]?.path ?? "")}`) === "1");
+  check("the signature's small logo left out", !docs.some((d) => d.name === "image001.png"));
+  const names = sql(`select array_to_string(attachments, '|') from public.lead_emails where id = ${reply3}`);
+  check("…the reply names its files, the .zip as not kept", names === "Dec page 2026.pdf|photos.zip (not kept: a kind of file Lighthouse doesn't keep)", names);
+  const notice3 = sql(`select body from public.notifications where user_id = ${SEAN} and title like ${lit(`Email from ${TAG}%`)} order by id desc limit 1`);
+  check("Sean's notification says so", /1 file on the lead's Files: Dec page 2026\.pdf/.test(notice3), notice3);
+  const copy3 = await until(() => (sent.filter((x) => x.to?.[0] === SEAN_INBOX).length > copiesBefore ? sent.filter((x) => x.to?.[0] === SEAN_INBOX).at(-1) : null), { timeout: 10000 });
+  check("the copy carries the PDF", (copy3?.attachments ?? []).length === 1 && copy3.attachments[0].filename === "Dec page 2026.pdf"
+    && Buffer.from(copy3.attachments[0].content, "base64").equals(pdf), JSON.stringify((copy3?.attachments ?? []).map((a) => a.filename)));
+  check("…names the one not kept", /photos\.zip, a kind of file Lighthouse doesn't keep/.test(copy3?.text ?? ""), copy3?.text);
+  check("…and links to the lead at Lighthouse's own address", (copy3?.text ?? "").includes(`/leads/${lead}?tab=emails`) && !/vercel\.app/.test(copy3?.text ?? ""), copy3?.text);
+
+  await sean.go(`/leads/${lead}?tab=emails`, 6000);
+  const link = await until(() => sean.ev(`(() => { const a = document.querySelector('[data-email-row=reply] [data-email-file]'); return a ? a.getAttribute('href') + '|' + a.textContent : null; })()`), { timeout: 15000 });
+  check("on the Emails tab, the file opens from the reply", link === `/api/files/${docs[0]?.id}|Dec page 2026.pdf`, link);
+  const shownFiles = await sean.ev(`[...document.querySelectorAll('[data-email-row=reply] [data-email-attachments]')].map((p) => p.innerHTML).join(' || ')`);
+  check("…the .zip named, not linked", Boolean(await sean.ev(`[...document.querySelectorAll('[data-email-attachments] span')].some((s) => s.textContent.startsWith('photos.zip (not kept'))`)), shownFiles);
+  await sean.go(`/leads/${lead}?tab=files`, 6000);
+  check("on the Files tab, from an email reply", Boolean(await until(() => sean.ev(`(() => { const t = document.body.innerText; const i = t.indexOf('Dec page 2026.pdf'); return i >= 0 && t.slice(i, i + 200).includes('from an email reply'); })()`), { timeout: 15000 })),
+    await sean.ev(`(() => { const t = document.body.innerText; const i = t.indexOf('Dec page'); return i < 0 ? t.slice(0, 300) : t.slice(i, i + 200); })()`));
   await sleep(100);
 } finally {
   browser.close();
@@ -131,6 +192,16 @@ try {
   sql(`delete from public.notifications where user_id = ${SEAN} and title like ${lit(`Email from ${TAG}%`)}`);
   sql(`delete from public.activity_log where entity = 'lead' and entity_id = ${lead}`);
   sql(`delete from public.lead_emails where lead_id = ${lead}`);
+  sql(`delete from public.documents where lead_id = ${lead}`);
+  // Storage takes deletes only through its API (the local stack's own service key, from the test's environment).
+  const paths = sql(`select coalesce(string_agg(name, '|'), '') from storage.objects where bucket_id = 'lead-files' and name like ${lit(`lead/${lead}/%`)}`).split("|").filter(Boolean);
+  if (paths.length && process.env.SUPABASE_SERVICE_ROLE_KEY && /^http:\/\/127\.0\.0\.1:/.test(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "")) {
+    await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/lead-files`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`, apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ prefixes: paths }),
+    }).catch(() => {});
+  }
   sql(`delete from public.leads where id = ${lead}`);
   sql(`delete from public.projects where id = ${project}`);
   sql(`delete from public.companies where id = ${company}`);

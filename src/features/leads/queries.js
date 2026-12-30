@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentUser } from "@/lib/server/session";
 import { clientSeesAppointment } from "@/features/texts/conversation";
 import { sicLookup } from "@/lib/sic";
+import { replyKeyOf } from "@/lib/server/reply-files";
 
 const leadSelect = ({ status = false } = {}) => `
   id, company_name, contact_name, contact_title, phone, email, website,
@@ -235,7 +236,7 @@ export async function getLeadCounts() {
 }
 
 const CALL_COLS = "id, user_id, call_date, call_result, stage, user:users(first_name, last_name)";
-const EMAIL_COLS = "id, to_address, subject, body, status, error, created_at, attachments, direction, from_address, user:users(first_name, last_name)";
+const EMAIL_COLS = "id, to_address, subject, body, status, error, created_at, attachments, direction, from_address, resend_id, user:users(first_name, last_name)";
 const DELIVERY_COLS = "id, to_address, result, link_only, resent, status, error, created_at, user:users(first_name, last_name)";
 
 const callRow = (c, notes = null) => ({
@@ -259,7 +260,21 @@ const deliveryRow = (d) => ({
   at: d.created_at,
   by: fullName(one(d.user)) || "—",
 });
-const emailRow = (e) => ({
+/** The files a lead's email replies carried (lead/<lead>/email-<its resend_id>/…, Dec 2026), by that id: [{ id, name }]. */
+async function replyFilesOf(db, leadId) {
+  const id = Number(leadId);
+  const { data, error } = await db.from("documents").select("id, name, storage_path")
+    .eq("lead_id", id).like("storage_path", `lead/${id}/email-%`).is("deleted_at", null).order("id");
+  if (error) console.error("[lead] its replies' files", error.message);
+  const by = new Map();
+  for (const d of data ?? []) {
+    const reply = replyKeyOf(d.storage_path);
+    if (reply) by.set(reply, [...(by.get(reply) ?? []), { id: d.id, name: d.name }]);
+  }
+  return by;
+}
+
+const emailRow = (e, files = null) => ({
   id: e.id,
   to: e.to_address,
   subject: e.subject,
@@ -272,8 +287,9 @@ const emailRow = (e) => ({
   // A reply to one sent from the lead (Nov 2026): who it is from.
   reply: e.direction === "in",
   from: e.from_address ?? null,
-  // The files it carried (an email template's; Nov 2026).
+  // The files it carried (an email template's; Nov 2026), and a reply's, kept on the lead to open (Dec 2026).
   attachments: e.attachments ?? [],
+  files: (e.resend_id && files?.get(e.resend_id)) || [],
 });
 
 /**
@@ -292,22 +308,23 @@ export async function getClientLeadHistory(leadId) {
   if (!lead || !(await clientSeesAppointment(supabase, lead.id))) return null;
   const admin = createAdminClient();
   if (!admin) return null;
-  const [calls, deliveries, emails] = await Promise.all([
+  const [calls, deliveries, emails, replyFiles] = await Promise.all([
     admin.from("call_records").select(CALL_COLS).eq("lead_id", lead.id).order("call_date", { ascending: false }).limit(50),
     admin.from("lead_deliveries").select(DELIVERY_COLS).eq("lead_id", lead.id).order("created_at", { ascending: false }).limit(30),
     admin.from("lead_emails").select(EMAIL_COLS).eq("lead_id", lead.id).order("created_at", { ascending: false }).limit(30),
+    replyFilesOf(admin, lead.id),
   ]);
   return {
     calls: (calls.data ?? []).map((c) => callRow(c)),
     deliveries: (deliveries.data ?? []).map(deliveryRow),
-    emails: (emails.data ?? []).map(emailRow),
+    emails: (emails.data ?? []).map((e) => emailRow(e, replyFiles)),
   };
 }
 
 /** Appointments, call history and the emails sent to its contact, for one lead. */
 export async function getLeadActivity(leadId) {
   const supabase = await createClient();
-  const [appts, calls, emails, reminders, deliveries, callNotes, apptTexts] = await Promise.all([
+  const [appts, calls, emails, reminders, deliveries, callNotes, apptTexts, replyFiles] = await Promise.all([
     supabase
       .from("appointments")
       .select("id, appt_date, appt_time, duration_min, rep_name, qa_status, confirmed_at, invalid_at, status:appointment_statuses(name), setter:users!appointments_user_id_fkey(first_name, last_name), project:projects!appointments_project_id_fkey(contact_name)")
@@ -343,6 +360,7 @@ export async function getLeadActivity(leadId) {
     // Each appointment's reminder texts (Nov 2026): the latest, at its time or sent by hand. (Who may read texts sees them.)
     supabase.from("lead_texts").select("appointment_id, created_at, status, user_id, to_number, user:users(first_name, last_name)")
       .eq("lead_id", leadId).eq("direction", "out").not("appointment_id", "is", null).order("created_at", { ascending: false }).limit(50),
+    replyFilesOf(supabase, leadId),
   ]);
   const lastReminder = new Map();
   for (const t of apptTexts.data ?? []) if (!lastReminder.has(t.appointment_id)) lastReminder.set(t.appointment_id, t);
@@ -377,7 +395,7 @@ export async function getLeadActivity(leadId) {
       by: fullName(one(m.user)) || "—",
     })),
     deliveries: (deliveries.data ?? []).map(deliveryRow),
-    emails: (emails.data ?? []).map(emailRow),
+    emails: (emails.data ?? []).map((e) => emailRow(e, replyFiles)),
   };
 }
 

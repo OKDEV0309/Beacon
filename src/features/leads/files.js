@@ -17,6 +17,8 @@ export async function listLeadFiles(supabase, leadId) {
     return {
       id: d.id, name: d.name, type: d.file_type, size: d.size_bytes != null ? fileSize(d.size_bytes) : null,
       at: d.created_at, by: by ? fullName(by) || by.email : null, byClient: by?.role === "client",
+      // Sent back on an email reply (lead/<lead>/email-<Resend's id for it>/…, Dec 2026).
+      fromReply: /^lead\/\d+\/email-[A-Za-z0-9_-]+\//.test(d.storage_path ?? ""),
     };
   });
 }

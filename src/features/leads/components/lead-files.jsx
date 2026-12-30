@@ -20,7 +20,7 @@ const ACCEPT = ".pdf,image/*,.doc,.docx,.xls,.xlsx,.txt,.csv,.eml,.msg";
 
 const when = (iso) => new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "2-digit", day: "2-digit", year: "numeric" });
 // A file's kind, size, when it was added and by whom.
-const about = (f) => [f.type, f.size, when(f.at), f.by ? `by ${f.by}${f.byClient ? " (client)" : ""}` : null].filter(Boolean).join(" · ");
+const about = (f) => [f.type, f.size, when(f.at), f.by ? `by ${f.by}${f.byClient ? " (client)" : ""}` : f.fromReply ? "from an email reply" : null].filter(Boolean).join(" · ");
 // A stored name with nothing in it that a path cannot hold.
 const safe = (name) => name.normalize("NFKD").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(-120) || "file";
 

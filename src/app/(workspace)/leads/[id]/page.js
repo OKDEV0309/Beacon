@@ -1032,7 +1032,16 @@ export default async function LeadSheet({ params, searchParams }) {
                             </summary>
                             {e.error ? <p className="mt-1 pl-5 text-xs text-destructive">{e.error}</p> : null}
                             <p className="mt-1 whitespace-pre-line break-words pl-5 text-xs text-muted-foreground">{e.body}</p>
-                            {e.attachments?.length ? (
+                            {e.files?.length ? (
+                              // A reply's files (Sean, Dec 2026: dec sheets sent back), kept on the lead: each opens.
+                              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 pl-5 text-xs text-muted-foreground" data-email-attachments>
+                                <Paperclip className="size-3 shrink-0" aria-hidden />
+                                {e.files.map((f) => (
+                                  <a key={f.id} href={`/api/files/${f.id}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary hover:underline" data-email-file={f.id}>{f.name}</a>
+                                ))}
+                                {e.attachments.filter((n) => !e.files.some((f) => f.name === n)).map((n) => <span key={n}>{n}</span>)}
+                              </p>
+                            ) : e.attachments?.length ? (
                               <p className="mt-1 flex flex-wrap items-center gap-1.5 pl-5 text-xs text-muted-foreground" data-email-attachments>
                                 <Paperclip className="size-3 shrink-0" aria-hidden /> {e.attachments.join(" · ")}
                               </p>

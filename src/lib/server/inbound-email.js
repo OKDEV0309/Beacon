@@ -47,3 +47,27 @@ export async function receivedEmail(id) {
     return null;
   }
 }
+
+/**
+ * The files a reply Resend received carried (Sean, Dec 2026: "If a prospect replies … with PDF files or other policy
+ * files, how will we get them?"): [{ id, filename, content_type, size, content_disposition, download_url }], each
+ * download_url good for about an hour; [] when it has none or they can't be read.
+ */
+export async function receivedAttachments(id) {
+  const key = resendKey();
+  if (!key || !/^[A-Za-z0-9_-]{1,100}$/.test(String(id ?? ""))) return [];
+  try {
+    const res = await fetch(`${resendBase()}/emails/receiving/${encodeURIComponent(id)}/attachments`, {
+      headers: { Authorization: `Bearer ${key}` }, cache: "no-store",
+    });
+    if (!res.ok) {
+      console.error("[inbound email] its files", id, res.status);
+      return [];
+    }
+    const body = await res.json();
+    return Array.isArray(body?.data) ? body.data : [];
+  } catch (err) {
+    console.error("[inbound email] its files", id, err?.message ?? err);
+    return [];
+  }
+}
