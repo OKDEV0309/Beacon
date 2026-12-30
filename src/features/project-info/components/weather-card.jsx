@@ -64,7 +64,7 @@ export default function WeatherCard({ zip, href, place = "", align = "end" }) {
           onMouseEnter={() => later(true, OPEN_MS)} onMouseLeave={() => later(false, CLOSE_MS)}
           // A click (or a tap, with no hover) opens it, and keeps it open; outside or Escape closes it.
           onClick={() => later(true, 0)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium shadow-xs transition-colors hover:bg-accent hover:text-accent-foreground">
+          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium shadow-xs transition-colors hover:bg-primary/10 hover:text-primary">
           <CloudSun className="size-4" aria-hidden /> Weather · {zip}
         </button>
       </PopoverAnchor>
