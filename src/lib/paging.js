@@ -43,3 +43,17 @@ export function pageInfo(total, page, perPage = PAGE_SIZE, defaultPer = PAGE_SIZ
     to: Math.min(total, current * perPage),
   };
 }
+
+/** Which page numbers a pager shows: the ends, and a window around the current page ("…" between). */
+export function pageNumbers(page, pages) {
+  const out = [];
+  let last = 0;
+  for (let n = 1; n <= pages; n++) {
+    if (n === 1 || n === pages || Math.abs(n - page) <= 1) {
+      if (n - last > 1) out.push("…");
+      out.push(n);
+      last = n;
+    }
+  }
+  return out;
+}

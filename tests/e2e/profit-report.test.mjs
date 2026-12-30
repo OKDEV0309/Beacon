@@ -39,6 +39,13 @@ const MP = Number(sql(`insert into public.projects (name, company_id, project_ty
 const THEIRS = Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} Theirs`)}, ${SEAN}) returning id`));
 const TP = Number(sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Theirs Appts`)}, ${THEIRS}, ${typeId("APPT")}, 1) returning id`));
 
+// A dozen more clients, for a second page (Dec 2026: "implement pagination"): ten clients to a page.
+const MANY = Array.from({ length: 12 }, (_, i) => {
+  const c = Number(sql(`insert into public.companies (name, sales_rep_id) values (${lit(`${TAG} Paged A${String(i + 1).padStart(2, "0")}`)}, ${ADMIN}) returning id`));
+  sql(`insert into public.projects (name, company_id, project_type_id, status_id) values (${lit(`${TAG} Paged Appts`)}, ${c}, ${typeId("APPT")}, 1)`);
+  return c;
+});
+
 sql(`update public.projects set bill_appointment_rate = 70 where id = ${TP}`);
 sql(`insert into public.project_funding (project_id, plan, appts, appts_included, setup_fee) values (${TP}, 'advance', 26, true, 349)`);
 sql(`insert into public.project_payments (project_id, kind, seq, label, due_date, amount, appts, fees) values (${TP}, 'installment', 1, 'Paid in advance', ${lit(today)}, 2169, 26, 349)`);
@@ -86,6 +93,28 @@ try {
   check("scrolled down, the headings still at the top", locked.scrolls && Math.abs(locked.top) <= 1, JSON.stringify(locked));
   await admin.screenshot(process.env.SHOT ?? "/dev/null");
 
+  section("A page of clients at a time, each client's projects kept together");
+  const clientsShown = () => admin.ev(`document.querySelectorAll('[data-profit-client]').length`);
+  const pageAt = () => admin.ev(`document.querySelector('[data-profit-page]')?.dataset.profitPage ?? null`);
+  await admin.fill("[data-profit-search]", `${TAG} paged`);
+  check("ten clients on page 1, with a pager", Boolean(await until(async () => (await clientsShown()) === 10)) && (await pageAt()) === "1", String(await clientsShown()));
+  check("…saying which of how many", /Page 1 of 2 · clients 1–10 of 12/.test(await row("[data-profit-pager]") ?? ""), await row("[data-profit-pager]"));
+  const projectsOn = () => admin.ev(`document.querySelectorAll('[data-profit-project]').length`);
+  check("…each with its project", (await projectsOn()) === 10);
+  await admin.ev(`document.querySelector('[data-profit-pager] [aria-label="Page 2"]').click()`);
+  check("page 2: the other two", Boolean(await until(async () => (await clientsShown()) === 2)) && (await pageAt()) === "2");
+  check("…next turned off on the last page", await admin.ev(`document.querySelector('[data-profit-pager] [aria-label="Next page"]').disabled`));
+  await admin.fill("[data-profit-per]", "20");
+  check("twenty to a page: all twelve, back on page 1", Boolean(await until(async () => (await clientsShown()) === 12)) && (await pageAt()) === "1");
+  await admin.fill("[data-profit-per]", "10");
+  await admin.ev(`document.querySelector('[data-profit-pager] [aria-label="Next page"]').click()`);
+  await until(async () => (await pageAt()) === "2");
+  await admin.fill("[data-profit-search]", `${TAG} paged a0`);
+  check("typing starts again from page 1", Boolean(await until(async () => (await clientsShown()) === 9)) && !(await admin.ev(`!!document.querySelector('[data-profit-pager]')`)), String(await clientsShown()));
+  await admin.fill("[data-profit-search]", `${TAG} paged`);
+  await until(async () => (await clientsShown()) === 10);
+  await admin.screenshot(process.env.SHOT_PAGER ?? "/dev/null");
+
   section("From the project's start");
   await admin.go(`/reports/profit?client=${company}`, 8000);
   const since = await admin.ev(`document.querySelector('[data-profit-period="Since start"]')?.getAttribute('href') ?? null`);
@@ -105,8 +134,8 @@ try {
   sql(`delete from public.project_funding where project_id = ${P}`);
   sql(`delete from public.project_payments where project_id = ${TP}`);
   sql(`delete from public.project_funding where project_id = ${TP}`);
-  sql(`delete from public.projects where id in (${P}, ${MP}, ${TP})`);
-  sql(`delete from public.companies where id in (${company}, ${MINE}, ${THEIRS})`);
+  sql(`delete from public.projects where id in (${P}, ${MP}, ${TP}) or company_id in (${MANY})`);
+  sql(`delete from public.companies where id in (${company}, ${MINE}, ${THEIRS}, ${MANY})`);
 }
 
 finish("contracts and profit");

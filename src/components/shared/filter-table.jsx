@@ -11,7 +11,7 @@ import { matchesAll, searchWords } from "@/lib/search-words";
 import { csvLine } from "@/lib/lead-export";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { PAGE_SIZE, PAGE_SIZES } from "@/lib/paging";
+import { PAGE_SIZE, PAGE_SIZES, pageNumbers } from "@/lib/paging";
 import { keepOnScreen, keptOnReturn } from "@/components/layout/screen-trail";
 import { useReportPending } from "@/components/layout/navigation-progress";
 
@@ -462,20 +462,6 @@ function Chip({ active, onClick, children }) {
       {children}
     </button>
   );
-}
-
-/** Which page numbers to show: the ends, and a window around the current page. */
-function pageNumbers(page, pages) {
-  const out = [];
-  let last = 0;
-  for (let n = 1; n <= pages; n++) {
-    if (n === 1 || n === pages || Math.abs(n - page) <= 1) {
-      if (n - last > 1) out.push("…");
-      out.push(n);
-      last = n;
-    }
-  }
-  return out;
 }
 
 const pageButton =
